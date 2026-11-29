@@ -531,8 +531,14 @@ export default function App() {
     [recoveryContextFor, workspaceId],
   );
   const saveHistorySnapshot = useCallback(
-    (id: string, snapshot: Deck, drafts: RecoveredEquationDraft[]) =>
-      saveDocumentRecovery(id, snapshot, drafts, recoveryContextFor(snapshot)),
+    async (id: string, snapshot: Deck, drafts: RecoveredEquationDraft[]) => {
+      const context = recoveryContextFor(snapshot);
+      // A matching native file already holds this revision. History is still
+      // needed for local-only drafts and for unconfirmed browser downloads.
+      if (context.file && context.file.kind !== "downloaded" && !drafts.length)
+        return;
+      await saveDocumentRecovery(id, snapshot, drafts, context);
+    },
     [recoveryContextFor],
   );
   const [draftRevision, setDraftRevision] = useState(0);
@@ -789,34 +795,43 @@ export default function App() {
     cancelGesture();
     setDrawingTool(null);
   }, [slide.id, deck.id, cancelGesture]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const host = canvasRef.current;
     if (!host) return;
     const resize = () => {
-      const c = getComputedStyle(host),
-        w =
-          host.clientWidth -
-          parseFloat(c.paddingLeft) -
-          parseFloat(c.paddingRight),
-        h =
-          host.clientHeight -
-          parseFloat(c.paddingTop) -
-          parseFloat(c.paddingBottom);
-      // The paper's content box matches the SVG; reserve its two 1px borders.
-      setFitWidth(
-        Math.max(
-          1,
-          Math.min(
-            w - 2,
-            ((h - 2) * deck.slideSize.width) / deck.slideSize.height,
-          ),
-        ),
+      // Scrollbars change clientWidth/clientHeight, and the fitted paper can
+      // in turn show or hide those scrollbars. Measure the stable border box.
+      const { width, height } = host.getBoundingClientRect();
+      const style = getComputedStyle(host);
+      const pixels = (value: string) => Number.parseFloat(value) || 0;
+      const w =
+        width -
+        pixels(style.paddingLeft) -
+        pixels(style.paddingRight) -
+        pixels(style.borderLeftWidth) -
+        pixels(style.borderRightWidth);
+      const h =
+        height -
+        pixels(style.paddingTop) -
+        pixels(style.paddingBottom) -
+        pixels(style.borderTopWidth) -
+        pixels(style.borderBottomWidth);
+      // Reserve the paper's two 1px borders and round down so that a
+      // fractional viewport never rounds the fitted paper into overflow.
+      const fit = Math.min(
+        w - 2,
+        ((h - 2) * deck.slideSize.width) / deck.slideSize.height,
       );
+      setFitWidth(Math.max(1, Math.floor(fit)));
     };
     const observer = new ResizeObserver(resize);
-    observer.observe(host);
+    observer.observe(host, { box: "border-box" });
+    window.addEventListener("resize", resize);
     resize();
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", resize);
+    };
   }, [
     presenting,
     recoveryLoaded,

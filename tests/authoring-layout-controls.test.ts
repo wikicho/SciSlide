@@ -254,6 +254,61 @@ describe("authoring layout controls in the editor", () => {
     });
   }
 
+  it("keeps the fitted slide stable when only the canvas scrollbars change", async () => {
+    const canvasWidth = 640.75;
+    let canvasHeight = 305.5;
+    let clientHeight = 306;
+    let measureCanvas: (() => void) | undefined;
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(
+      () => clientHeight,
+    );
+    const getRect = Element.prototype.getBoundingClientRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: Element) {
+        return this.classList.contains("canvas-viewport")
+          ? new DOMRect(0, 0, canvasWidth, canvasHeight)
+          : getRect.call(this);
+      },
+    );
+    vi.mocked(window.getComputedStyle).mockReturnValue({
+      paddingLeft: "20px",
+      paddingRight: "20px",
+      paddingTop: "20px",
+      paddingBottom: "20px",
+      borderLeftWidth: "0px",
+      borderRightWidth: "0px",
+      borderTopWidth: "0px",
+      borderBottomWidth: "0px",
+    } as CSSStyleDeclaration);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe(target: Element) {
+          if (target.classList.contains("canvas-viewport"))
+            measureCanvas = () =>
+              this.callback([], this as unknown as ResizeObserver);
+        }
+        disconnect() {}
+      },
+    );
+    await start();
+    const paper = host.querySelector<HTMLElement>(".slide-paper")!;
+    const originalWidth = paper.style.width;
+    await act(async () => {
+      clientHeight -= 15;
+      measureCanvas!();
+    });
+    expect(paper.style.width).toBe(originalWidth);
+    expect(originalWidth).toBe("468px");
+    await act(async () => {
+      canvasHeight += 20;
+      clientHeight += 20;
+      measureCanvas!();
+    });
+    expect(paper.style.width).toBe("504px");
+  });
+
   it("saves the current slide from File and adds a fresh editable copy from the layout gallery", async () => {
     await start();
     const original = structuredClone(deck.slides[0]);

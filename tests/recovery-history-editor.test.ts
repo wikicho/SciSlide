@@ -164,8 +164,20 @@ describe("document recovery history in the editor", () => {
   const title = () =>
     host.querySelector<HTMLInputElement>('[aria-label="Presentation title"]')
       ?.value;
+  async function editTitle(value: string) {
+    const field = host.querySelector<HTMLInputElement>(
+      '[aria-label="Presentation title"]',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
 
-  it("preserves A through a local-recovery transition and opens it from B with independent history", async () => {
+  it("preserves A and reopens it from an unchanged file without adding that file to history", async () => {
     await start();
     await upload(deck("Talk B"));
     expect(host.querySelector('[role="alertdialog"]')).toBeTruthy();
@@ -176,7 +188,7 @@ describe("document recovery history in the editor", () => {
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain(
       "Talk A",
     );
-    expect(host.querySelector('[role="dialog"]')?.textContent).toContain(
+    expect(host.querySelector('[role="dialog"]')?.textContent).not.toContain(
       "Talk B",
     );
     await click("Open recovery for Talk A");
@@ -194,6 +206,7 @@ describe("document recovery history in the editor", () => {
     const reopened = { ...structuredClone(initial), title: "Talk A reopened" };
     await upload(reopened);
     await click("Keep recovery and continue");
+    await editTitle("Talk A edited after reopening");
     await persist();
     const result = await recoveryHistory.listDocumentRecoveries();
     expect(
@@ -201,7 +214,7 @@ describe("document recovery history in the editor", () => {
         .filter((entry) => entry.deckId === initial.id)
         .map((entry) => entry.title)
         .sort(),
-    ).toEqual(["Talk A", "Talk A reopened"]);
+    ).toEqual(["Talk A", "Talk A edited after reopening"]);
     expect(new Set(result.entries.map((entry) => entry.id)).size).toBe(2);
   });
 
