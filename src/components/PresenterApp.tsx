@@ -1,3 +1,4 @@
+import { ChevronDown, Timer } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Deck } from "../lib/model";
 import { SlideScene } from "./SlideScene";
@@ -64,49 +65,59 @@ export function PresenterDisplay({
     <main className="presenter-shell">
       <header>
         <h1>
-          {deck.title} <small>Presenter display</small>
+          <span className="presenter-title" title={deck.title}>
+            {deck.title}
+          </span>
+          <small>Presenter display</small>
         </h1>
-        <button onClick={() => onAction("exit")}>End presentation</button>
+        <div className="presenter-tools">
+          <PresenterTimer key={state.startedAt} startedAt={state.startedAt} />
+          <button onClick={() => onAction("exit")}>End presentation</button>
+        </div>
       </header>
       {!connected && (
         <p role="status">
           Connection interrupted. Return to the audience window.
         </p>
       )}
-      <div className="presenter-previews">
-        <section>
-          <h2>
-            Current · {index + 1} / {deck.slides.length} · Step {state.step}
-          </h2>
-          <SlideScene
-            deck={deck}
-            slide={current}
-            slideIndex={index}
-            playback
-            playMedia={false}
-            presentationStep={state.step}
-          />
-        </section>
-        <section>
-          <h2>Next slide</h2>
-          {next ? (
+      <div className="presenter-content">
+        <div className="presenter-previews">
+          <section>
+            <h2>
+              Current · {index + 1} / {deck.slides.length} · Step {state.step}
+            </h2>
             <SlideScene
               deck={deck}
-              slide={next}
-              slideIndex={index + 1}
+              slide={current}
+              slideIndex={index}
+              playback
               playMedia={false}
+              presentationStep={state.step}
             />
-          ) : (
-            <p>Last slide</p>
-          )}
+          </section>
+          <section>
+            <h2>Next slide</h2>
+            {next ? (
+              <SlideScene
+                deck={deck}
+                slide={next}
+                slideIndex={index + 1}
+                playMedia={false}
+              />
+            ) : (
+              <p>Last slide</p>
+            )}
+          </section>
+        </div>
+        <section
+          className="presenter-notes"
+          aria-labelledby="presenter-notes-heading"
+        >
+          <h2 id="presenter-notes-heading">Speaker notes</h2>
+          <div className="presenter-notes-body" key={current.id}>
+            <p>{current.notes || "No speaker notes for this slide."}</p>
+          </div>
         </section>
-      </div>
-      <div className="presenter-details">
-        <section className="presenter-notes">
-          <h2>Speaker notes</h2>
-          <p>{current.notes || "No speaker notes for this slide."}</p>
-        </section>
-        <PresenterTimer key={state.startedAt} startedAt={state.startedAt} />
       </div>
       <nav className="presenter-navigation">
         <button
@@ -136,6 +147,7 @@ function PresenterTimer({ startedAt }: { startedAt: number }) {
   const [paused, setPaused] = useState(false);
   const [duration, setDuration] = useState(20);
   const base = useRef({ at: startedAt, elapsed: 0 });
+  const remaining = duration * 60 - elapsed;
   useEffect(() => {
     if (paused) return;
     const timer = setInterval(() => {
@@ -144,44 +156,65 @@ function PresenterTimer({ startedAt }: { startedAt: number }) {
     return () => clearInterval(timer);
   }, [paused]);
   return (
-    <section className="presenter-timer">
-      <h2>Presentation timer</h2>
-      <output aria-label="Elapsed time">{clock(elapsed)}</output>
-      <label>
-        Target minutes{" "}
-        <input
-          aria-label="Presentation target minutes"
-          type="number"
-          min={1}
-          max={600}
-          value={duration}
-          onChange={(e) =>
-            setDuration(Math.max(1, Math.min(600, Number(e.target.value) || 1)))
-          }
-        />
-      </label>
-      <p className={elapsed > duration * 60 ? "timer-over" : ""}>
-        {elapsed > duration * 60 ? "Over time" : "Remaining"}{" "}
-        {clock(Math.abs(duration * 60 - elapsed))}
-      </p>
-      <div className="arrange-buttons">
-        <button
-          onClick={() => {
-            base.current = { at: Date.now(), elapsed };
-            setPaused(!paused);
-          }}
-        >
-          {paused ? "Resume timer" : "Pause timer"}
-        </button>
-        <button
-          onClick={() => {
-            base.current = { at: Date.now(), elapsed: 0 };
-            setElapsed(0);
-          }}
-        >
-          Reset timer
-        </button>
+    <details
+      className="presenter-timer"
+      onBlur={({ currentTarget, relatedTarget }) => {
+        if (!currentTarget.contains(relatedTarget)) currentTarget.open = false;
+      }}
+      onKeyDown={(event) => {
+        const { currentTarget } = event;
+        if (event.key !== "Escape" || !currentTarget.open) return;
+        event.preventDefault();
+        currentTarget.open = false;
+        currentTarget.querySelector("summary")?.focus();
+      }}
+    >
+      <summary title="Timer controls">
+        <Timer size={18} aria-hidden="true" />
+        <output aria-label="Elapsed time" aria-live="off">
+          {clock(elapsed)}
+        </output>
+        <span className={remaining < 0 ? "timer-over" : undefined}>
+          {remaining < 0 ? "Over time" : "Remaining"}
+          <strong>{clock(Math.abs(remaining))}</strong>
+        </span>
+        <ChevronDown size={15} aria-hidden="true" />
+      </summary>
+      <div className="presenter-timer-controls">
+        <label>
+          Target minutes
+          <input
+            aria-label="Presentation target minutes"
+            type="number"
+            min={1}
+            max={600}
+            value={duration}
+            onChange={(e) =>
+              setDuration(
+                Math.max(1, Math.min(600, Number(e.target.value) || 1)),
+              )
+            }
+          />
+        </label>
+        <div className="presenter-timer-buttons">
+          <button
+            onClick={() => {
+              base.current = { at: Date.now(), elapsed };
+              setPaused(!paused);
+            }}
+          >
+            {paused ? "Resume timer" : "Pause timer"}
+          </button>
+          <button
+            onClick={() => {
+              base.current = { at: Date.now(), elapsed: 0 };
+              setElapsed(0);
+            }}
+          >
+            Reset timer
+          </button>
+        </div>
       </div>
-    </section>
+    </details>
   );
 }

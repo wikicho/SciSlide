@@ -13,4 +13,4 @@
 - [Architecture and roadmap](Architecture-and-Roadmap)
 - [Development](Development)
 
-[Download v0.7.4](https://github.com/wikicho/SciSlide/releases/tag/v0.7.4) · [Source](https://github.com/wikicho/SciSlide)
+[Download v0.7.5](https://github.com/wikicho/SciSlide/releases/tag/v0.7.5) · [Source](https://github.com/wikicho/SciSlide)
