@@ -1,4 +1,5 @@
 import type PptxGenJS from "pptxgenjs";
+import JSZip from "jszip";
 import type { Deck, ShapeObject, TextObject, Transform } from "./model";
 import { resolvePageNumber } from "./model";
 import { renderSlideSvg } from "./export";
@@ -22,13 +23,19 @@ import {
 const PPTX_MIME =
   "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const SVG_NS = "http://www.w3.org/2000/svg";
+const DRAWING_NS = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const PRESENTATION_NS =
+  "http://schemas.openxmlformats.org/presentationml/2006/main";
+const EMU_PER_PIXEL = 9525;
+const MIN_SLIDE_PX = 96;
+const MAX_SLIDE_PX = 56 * 96;
+const CUSTOM_GEOMETRY = "custGeom" as PptxGenJS.ShapeType;
 const inches = (pixels: number) => pixels / 96;
 // PptxGenJS treats numeric coordinates >=100 as EMU instead of inches.
 // Switch explicitly at that threshold so oversized/off-canvas objects retain
 // their geometry instead of producing fractional or unexpectedly tiny extents.
 const coordinate = (pixels: number) =>
-  inches(pixels) >= 100 ? Math.round(pixels * 9525) : inches(pixels);
-const points = (pixels: number) => pixels * 0.75;
+  inches(pixels) >= 100 ? Math.round(pixels * EMU_PER_PIXEL) : inches(pixels);
 const transparency = (opacity: number) => (1 - opacity) * 100;
 const rotation = (degrees: number) => ((degrees % 360) + 360) % 360;
 const colors = new Map<string, { color: string; alpha: number }>();
@@ -77,15 +84,40 @@ function paint(value: string, opacity = 1) {
   };
 }
 
-function position(t: Transform) {
+function pptxGeometry(slideSize: Deck["slideSize"]) {
+  const scale = Math.min(
+    1,
+    MAX_SLIDE_PX / Math.max(slideSize.width, slideSize.height),
+  );
+  const contentWidth = slideSize.width * scale;
+  const contentHeight = slideSize.height * scale;
+  // PowerPoint requires both sides to be at least one inch. Center very
+  // long and thin slides on the minimum canvas without stretching content.
+  const width = Math.max(MIN_SLIDE_PX, contentWidth);
+  const height = Math.max(MIN_SLIDE_PX, contentHeight);
+  const padX = (width - contentWidth) / 2;
+  const padY = (height - contentHeight) / 2;
+  const localCoordinate = (pixels: number) => coordinate(pixels * scale);
+  const points = (pixels: number) => pixels * scale * 0.75;
   return {
-    x: coordinate(t.x),
-    y: coordinate(t.y),
-    w: coordinate(t.width),
-    h: coordinate(t.height),
-    rotate: rotation(t.rotation),
+    scale,
+    width,
+    height,
+    coordinate: localCoordinate,
+    points,
+    // DrawingML's smallest native text size is one point.
+    fontSize: (pixels: number) => Math.max(1, points(pixels)),
+    position: (t: Transform) => ({
+      x: coordinate(t.x * scale + padX),
+      y: coordinate(t.y * scale + padY),
+      w: localCoordinate(t.width),
+      h: localCoordinate(t.height),
+      rotate: rotation(t.rotation),
+    }),
   };
 }
+
+type PptxGeometry = ReturnType<typeof pptxGeometry>;
 
 /** Rotate each inline fragment around its parent's center, just as SVG does. */
 function fragmentTransform(
@@ -121,12 +153,13 @@ function textOptions(
   object: TextObject,
   family: string,
   weight: number,
+  geometry: PptxGeometry,
 ): PptxGenJS.TextPropsOptions {
   return {
     // DrawingML exact line spacing adds leading above the first baseline.
     // Compensate in local coordinates so text stays aligned with SVG, even
     // when its source frame is rotated. Inline fragments override this below.
-    ...position(
+    ...geometry.position(
       fragmentTransform(
         object.transform,
         0,
@@ -137,7 +170,7 @@ function textOptions(
     ),
     objectName: object.name,
     fontFace: firstFontFamily(family),
-    fontSize: points(object.fontSize),
+    fontSize: geometry.fontSize(object.fontSize),
     bold: weight >= 600,
     ...paint(object.color, object.opacity),
     align: object.align,
@@ -145,7 +178,7 @@ function textOptions(
     margin: 0,
     paraSpaceBefore: 0,
     paraSpaceAfter: 0,
-    lineSpacing: points(object.fontSize * 1.3),
+    lineSpacing: geometry.points(object.fontSize * 1.3),
     // SciSlide supplies its measured line breaks. PowerPoint must not wrap a
     // second time, shrink text, or resize the frame and its rotation center.
     wrap: false,
@@ -182,6 +215,7 @@ async function addText(
   target: PptxGenJS.Slide,
   object: TextObject,
   deck: Deck,
+  geometry: PptxGeometry,
 ) {
   if (!needsInlineTextLayout(object)) {
     const text = normalizeRenderedText(inlinePlainText(object.text));
@@ -200,7 +234,7 @@ async function addText(
         family,
         weight,
       ).join("\n"),
-      textOptions(object, family, weight),
+      textOptions(object, family, weight, geometry),
     );
     return;
   }
@@ -221,6 +255,7 @@ async function addText(
     laidOutObject,
     layout.fontFamily,
     layout.fontWeight,
+    geometry,
   );
   if (!hasInlineMath(object.text)) {
     // Preserve one editable native paragraph shape, including measured line
@@ -259,7 +294,7 @@ async function addText(
       if (run.type === "text") {
         target.addText(normalizeRenderedText(run.text), {
           ...options,
-          ...position(
+          ...geometry.position(
             fragmentTransform(
               laidOutObject.transform,
               run.x,
@@ -284,7 +319,7 @@ async function addText(
         svg.append(document.importNode(parsed.documentElement, true));
         target.addImage({
           data: svgData(svg),
-          ...position(
+          ...geometry.position(
             fragmentTransform(
               laidOutObject.transform,
               run.x,
@@ -306,20 +341,62 @@ function shapePaint(value: string, opacity: number): PptxGenJS.ShapeFillProps {
   return paint(value, opacity);
 }
 
+function roundedRectPoints(
+  width: number,
+  height: number,
+  rx: number,
+  ry: number,
+  coordinate: PptxGeometry["coordinate"],
+): PptxGenJS.ShapeProps["points"] {
+  const point = (x: number, y: number) => ({
+    x: coordinate(x),
+    y: coordinate(y),
+  });
+  const arc = (x: number, y: number, stAng: number) => ({
+    ...point(x, y),
+    curve: {
+      type: "arc" as const,
+      wR: coordinate(rx),
+      hR: coordinate(ry),
+      stAng,
+      swAng: 90,
+    },
+  });
+  return [
+    point(rx, 0),
+    point(width - rx, 0),
+    arc(width, ry, 270),
+    point(width, height - ry),
+    arc(width - rx, height, 0),
+    point(rx, height),
+    arc(0, height - ry, 90),
+    point(0, ry),
+    arc(rx, 0, 180),
+    { close: true },
+  ];
+}
+
 function addShape(
   pptx: PptxGenJS,
   target: PptxGenJS.Slide,
   object: ShapeObject,
+  geometry: PptxGeometry,
+  roundCaps: boolean[],
 ) {
   for (const [index, primitive] of shapeGeometry(object).entries()) {
     const a = primitive.attributes;
+    roundCaps.push(
+      a["stroke-linecap"] === "round" &&
+        object.strokeWidth > 0 &&
+        a.stroke !== "none",
+    );
     const options: PptxGenJS.ShapeProps = {
-      ...position(object.transform),
+      ...geometry.position(object.transform),
       objectName: index ? `${object.name} (arrowhead ${index})` : object.name,
       fill: shapePaint(String(a.fill), object.opacity),
       line: {
         ...shapePaint(String(a.stroke), object.opacity),
-        width: points(Number(a["stroke-width"]) || 0),
+        width: geometry.points(Number(a["stroke-width"]) || 0),
         dashType:
           a["stroke-dasharray"] && object.strokeStyle === "dashed"
             ? "dash"
@@ -330,16 +407,27 @@ function addShape(
     };
     if (object.strokeWidth <= 0) options.line!.transparency = 100;
     if (primitive.tag === "rect") {
-      const radius = Math.min(
-        Number(a.rx),
-        object.transform.width / 2,
-        object.transform.height / 2,
-      );
-      if (radius) options.rectRadius = inches(radius);
-      target.addShape(
-        radius ? pptx.ShapeType.roundRect : pptx.ShapeType.rect,
-        options,
-      );
+      const { width, height } = object.transform;
+      const rx = Math.min(Number(a.rx), width / 2);
+      const ry = Math.min(Number(a.rx), height / 2);
+      if (rx !== ry) {
+        // SVG clamps each radius against its own axis. PowerPoint's preset
+        // roundRect uses a single radius, so use editable elliptical arcs.
+        options.points = roundedRectPoints(
+          width,
+          height,
+          rx,
+          ry,
+          geometry.coordinate,
+        );
+        target.addShape(CUSTOM_GEOMETRY, options);
+      } else {
+        if (rx) options.rectRadius = inches(rx * geometry.scale);
+        target.addShape(
+          rx ? pptx.ShapeType.roundRect : pptx.ShapeType.rect,
+          options,
+        );
+      }
     } else if (primitive.tag === "ellipse") {
       target.addShape(pptx.ShapeType.ellipse, options);
     } else {
@@ -348,17 +436,81 @@ function addShape(
       const coordinates = String(primitive.tag === "path" ? a.d : a.points)
         .match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi)!
         .map(Number);
-      options.points = [];
+      const vertices: { x: number; y: number }[] = [];
       for (let i = 0; i < coordinates.length; i += 2)
-        options.points.push({
-          x: coordinate(coordinates[i]),
-          y: coordinate(coordinates[i + 1]),
-        });
+        vertices.push({ x: coordinates[i], y: coordinates[i + 1] });
+      let left = 0;
+      let top = 0;
+      if (primitive.tag === "polygon") {
+        // Arrow tips extend outside a thin shaft's frame. Give each tip its
+        // own path bounds and keep its position relative to the shaft's pivot.
+        const xs = vertices.map(({ x }) => x);
+        const ys = vertices.map(({ y }) => y);
+        left = Math.min(...xs);
+        top = Math.min(...ys);
+        const minExtent = 1 / (EMU_PER_PIXEL * geometry.scale);
+        const width = Math.max(minExtent, Math.max(...xs) - left);
+        const height = Math.max(minExtent, Math.max(...ys) - top);
+        Object.assign(
+          options,
+          geometry.position(
+            fragmentTransform(object.transform, left, top, width, height),
+          ),
+        );
+      }
+      options.points = vertices.map(({ x, y }) => ({
+        x: geometry.coordinate(x - left),
+        y: geometry.coordinate(y - top),
+      }));
       if (primitive.tag === "polygon") options.points.push({ close: true });
-      // PptxGenJS supports this OOXML geometry but omits it from its enum type.
-      target.addShape("custGeom" as PptxGenJS.ShapeType, options);
+      target.addShape(CUSTOM_GEOMETRY, options);
     }
   }
+}
+
+/** PptxGenJS does not expose a cap option for native shape outlines. */
+async function restoreRoundCaps(
+  data: ArrayBuffer,
+  slides: ReadonlyMap<number, readonly boolean[]>,
+): Promise<ArrayBuffer> {
+  if (!slides.size) return data;
+  const zip = await JSZip.loadAsync(data);
+  const parser = new DOMParser();
+  const serializer = new XMLSerializer();
+  for (const [number, caps] of slides) {
+    const path = `ppt/slides/slide${number}.xml`;
+    const part = zip.file(path);
+    if (!part) throw new Error(`PowerPoint slide ${number} is missing.`);
+    const slide = parser.parseFromString(
+      await part.async("string"),
+      "application/xml",
+    );
+    const tree = slide.getElementsByTagNameNS(PRESENTATION_NS, "spTree")[0];
+    // Each addShape call emits one p:sp without p:txBody, in export order.
+    // Identify shapes structurally so duplicate names and inline fragments
+    // cannot misdirect a cap to another object.
+    const shapes = Array.from(tree?.children ?? []).filter(
+      (element) =>
+        element.namespaceURI === PRESENTATION_NS &&
+        element.localName === "sp" &&
+        !element.getElementsByTagNameNS(PRESENTATION_NS, "txBody").length,
+    );
+    if (shapes.length !== caps.length)
+      throw new Error(
+        `PowerPoint slide ${number} has an unexpected shape count.`,
+      );
+    for (const [index, shape] of shapes.entries()) {
+      if (!caps[index]) continue;
+      const line = shape.getElementsByTagNameNS(DRAWING_NS, "ln")[0];
+      if (!line)
+        throw new Error(
+          `A rounded outline is missing from PowerPoint slide ${number}.`,
+        );
+      line.setAttribute("cap", "rnd");
+    }
+    zip.file(path, serializer.serializeToString(slide));
+  }
+  return zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
 }
 
 /**
@@ -370,11 +522,12 @@ export async function exportDeckPptx(deck: Deck): Promise<Blob> {
   const { default: PptxGenJS } = await import("pptxgenjs");
   if (!deck.slides.length)
     throw new Error("Add a slide before exporting PowerPoint.");
+  const geometry = pptxGeometry(deck.slideSize);
   const pptx = new PptxGenJS();
   pptx.defineLayout({
     name: "SCISLIDE",
-    width: inches(deck.slideSize.width),
-    height: inches(deck.slideSize.height),
+    width: inches(geometry.width),
+    height: inches(geometry.height),
   });
   pptx.layout = "SCISLIDE";
   pptx.title = deck.title;
@@ -385,6 +538,7 @@ export async function exportDeckPptx(deck: Deck): Promise<Blob> {
     headFontFace: firstFontFamily(deck.theme.fontFamily),
     bodyFontFace: firstFontFamily(deck.theme.fontFamily),
   };
+  const roundedOutlines = new Map<number, boolean[]>();
 
   // Work sequentially to limit peak media memory on decks with large figures.
   // No downloadable file is created until all equations/assets have passed the
@@ -398,14 +552,15 @@ export async function exportDeckPptx(deck: Deck): Promise<Blob> {
       const target = pptx.addSlide();
       target.background = paint(slide.background);
       if (slide.notes) target.addNotes(slide.notes);
+      const roundCaps: boolean[] = [];
       const objects = slide.objects.filter(
         (object) => object.visible && object.opacity > 0,
       );
       for (const [objectIndex, object] of objects.entries()) {
         if (object.type === "text") {
-          await addText(target, object, deck);
+          await addText(target, object, deck, geometry);
         } else if (object.type === "shape") {
-          addShape(pptx, target, object);
+          addShape(pptx, target, object, geometry, roundCaps);
         } else {
           const bounds =
             object.type === "equation"
@@ -418,7 +573,7 @@ export async function exportDeckPptx(deck: Deck): Promise<Blob> {
           svg.append(group);
           target.addImage({
             data: svgData(svg),
-            ...position({
+            ...geometry.position({
               ...object.transform,
               width: bounds.width,
               height: bounds.height,
@@ -431,15 +586,19 @@ export async function exportDeckPptx(deck: Deck): Promise<Blob> {
           });
         }
       }
+      if (roundCaps.includes(true)) roundedOutlines.set(index + 1, roundCaps);
       const number = resolvePageNumber(deck, index);
       if (number) {
         target.addText(number.text, {
-          x: coordinate(32),
-          y: coordinate(number.y - number.fontSize),
-          w: coordinate(deck.slideSize.width - 64),
-          h: coordinate(number.fontSize * 1.3),
+          ...geometry.position({
+            x: 32,
+            y: number.y - number.fontSize,
+            width: deck.slideSize.width - 64,
+            height: number.fontSize * 1.3,
+            rotation: 0,
+          }),
           fontFace: firstFontFamily(deck.theme.fontFamily),
-          fontSize: points(number.fontSize),
+          fontSize: geometry.fontSize(number.fontSize),
           ...paint(number.color),
           align:
             number.anchor === "middle"
@@ -464,5 +623,10 @@ export async function exportDeckPptx(deck: Deck): Promise<Blob> {
     outputType: "arraybuffer",
     compression: true,
   });
-  return new Blob([data as ArrayBuffer], { type: PPTX_MIME });
+  return new Blob(
+    [await restoreRoundCaps(data as ArrayBuffer, roundedOutlines)],
+    {
+      type: PPTX_MIME,
+    },
+  );
 }

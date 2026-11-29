@@ -261,6 +261,145 @@ describe("PowerPoint export packages", () => {
     ).toContain("Second slide speaker note");
   });
 
+  it("fits an oversized slide and its editable objects and images at the same scale", async () => {
+    const source = deck([
+      text(),
+      text({ id: "inline", name: "Inline math", text: "A $x^2$ B" }),
+      shape({
+        shape: "arrow",
+        transform: { x: 300, y: 200, width: 240, height: 0.01, rotation: 30 },
+      }),
+      equation(),
+      figure(),
+    ]);
+    source.assets = [
+      {
+        id: "asset-1",
+        name: "observation.png",
+        mime: "image/png",
+        dataUrl: PNG,
+        width: 200,
+        height: 100,
+      },
+    ];
+    const reference = await xml(
+      await exported(source),
+      "ppt/slides/slide1.xml",
+    );
+    source.slideSize = { width: 6000, height: 4000, unit: "px96" };
+    source.pageNumbers = { ...DEFAULT_PAGE_NUMBERS };
+    const before = structuredClone(source);
+    const scaled = await exported(source);
+    const scale = 5376 / 6000;
+    const size = all(await xml(scaled, "ppt/presentation.xml"), P, "sldSz")[0];
+    expect(size.getAttribute("cx")).toBe(String(5376 * EMU_PER_PX));
+    expect(size.getAttribute("cy")).toBe(String(3584 * EMU_PER_PX));
+    const slide = await xml(scaled, "ppt/slides/slide1.xml");
+    const shapes = (doc: Document) =>
+      [...all(doc, P, "spTree")[0].children].filter((child) =>
+        ["sp", "pic"].includes(child.localName),
+      );
+    const previous = shapes(reference);
+    const current = shapes(slide);
+    expect(current).toHaveLength(previous.length + 1);
+    for (const [index, object] of previous.entries()) {
+      const original = all(object, A, "xfrm")[0];
+      const adjusted = all(current[index], A, "xfrm")[0];
+      expect(adjusted.getAttribute("rot")).toBe(original.getAttribute("rot"));
+      for (const [tag, attributes] of [
+        ["off", ["x", "y"]],
+        ["ext", ["cx", "cy"]],
+      ] as const) {
+        for (const attr of attributes) {
+          const dimension = Number(all(original, A, tag)[0].getAttribute(attr));
+          const converted = Number(all(adjusted, A, tag)[0].getAttribute(attr));
+          expect(Math.abs(converted - dimension * scale)).toBeLessThan(1);
+        }
+      }
+    }
+    const textSize = all(current[0], A, "rPr")[0].getAttribute("sz");
+    expect(textSize).toBe(String(Math.round(2400 * scale)));
+    const lineSpacing = all(current[0], A, "spcPts")[0].getAttribute("val");
+    expect(lineSpacing).toBe(String(Math.round(3120 * scale)));
+    const shaft = current.find((drawing) => all(drawing, A, "path").length)!;
+    const shaftLine = all(shaft, A, "ln")[0];
+    expect(shaftLine.getAttribute("w")).toBe(
+      String(Math.round(4 * EMU_PER_PX * scale)),
+    );
+    const [start, end] = all(shaft, A, "pt");
+    expect(start.getAttribute("x")).toBe("0");
+    expect(end.getAttribute("x")).toBe(
+      String(Math.round((240 - 16) * EMU_PER_PX * scale)),
+    );
+    const number = current.at(-1)!;
+    expect(all(number, A, "rPr")[0].getAttribute("sz")).toBe(
+      String(Math.round(DEFAULT_PAGE_NUMBERS.fontSize * 75 * scale)),
+    );
+    const numberPosition = all(number, A, "off")[0];
+    expect(numberPosition.getAttribute("y")).toBe(
+      String(
+        Math.round(
+          (4000 - 36 - DEFAULT_PAGE_NUMBERS.fontSize) * scale * EMU_PER_PX,
+        ),
+      ),
+    );
+    expect(source).toEqual(before);
+  });
+
+  it("pads the short side of an extreme slide and keeps tiny editable text valid", async () => {
+    const source = deck([text({ fontSize: 4 })]);
+    source.slideSize = { width: 20000, height: 100, unit: "px96" };
+    const zip = await exported(source);
+    const size = all(await xml(zip, "ppt/presentation.xml"), P, "sldSz")[0];
+    expect(size.getAttribute("cx")).toBe(String(5376 * EMU_PER_PX));
+    expect(size.getAttribute("cy")).toBe(String(96 * EMU_PER_PX));
+    const slide = await xml(zip, "ppt/slides/slide1.xml");
+    const off = all(all(slide, P, "sp")[0], A, "off")[0];
+    const scale = 5376 / 20000;
+    const pad = (96 - 100 * scale) / 2;
+    expect(off.getAttribute("y")).toBe(
+      String(Math.round(((48 - 0.4) * scale + pad) * EMU_PER_PX)),
+    );
+    expect(all(slide, A, "rPr")[0].getAttribute("sz")).toBe("100");
+  });
+
+  it.each([
+    { width: 10, height: 100, rx: 5, ry: 12 },
+    { width: 100, height: 10, rx: 12, ry: 5 },
+  ])(
+    "preserves independent corner radii in a $width x $height rectangle",
+    async ({ width, height, rx, ry }) => {
+      const source = deck([
+        shape({
+          cornerRadius: 12,
+          transform: { x: 10, y: 20, width, height, rotation: 30 },
+        }),
+      ]);
+      const slide = await xml(await exported(source), "ppt/slides/slide1.xml");
+      const drawing = all(slide, P, "sp")[0];
+      expect(all(slide, P, "pic")).toHaveLength(0);
+      expect(all(drawing, A, "xfrm")[0].getAttribute("rot")).toBe("1800000");
+      const path = all(drawing, A, "path")[0];
+      expect(path.getAttribute("w")).toBe(String(width * EMU_PER_PX));
+      expect(path.getAttribute("h")).toBe(String(height * EMU_PER_PX));
+      expect(
+        all(path, A, "arcTo").map((arc) =>
+          ["wR", "hR", "stAng", "swAng"].map((key) =>
+            Number(arc.getAttribute(key)),
+          ),
+        ),
+      ).toEqual(
+        [270, 0, 90, 180].map((start) => [
+          rx * EMU_PER_PX,
+          ry * EMU_PER_PX,
+          start * 60000,
+          90 * 60000,
+        ]),
+      );
+      expect(all(path, A, "close")).toHaveLength(1);
+    },
+  );
+
   it("retains an imported SVG's validated embedded font in its PowerPoint image", async () => {
     const font = btoa("\u0000\u0001\u0000\u0000" + "\u0000".repeat(8));
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><style>@font-face{font-family:Plot;src:url(data:font/ttf;base64,${font})}</style><text font-family="Plot" y="30">Plot label</text></svg>`;
@@ -403,52 +542,211 @@ describe("PowerPoint export packages", () => {
     }
   });
 
-  it("keeps reversed two-headed lines as finite editable paths with solid arrow tips", async () => {
+  it("preserves native round caps for solid, dashed, and dotted strokes", async () => {
+    const sharedName = "Stroke & border";
     const source = deck([
+      shape({ name: sharedName, id: "rect", strokeStyle: "solid" }),
       shape({
+        id: "hidden-line",
         shape: "line",
-        fill: "none",
-        startArrow: true,
-        endArrow: true,
-        line: { start: { x: 1, y: 0 }, end: { x: 0, y: 0 } },
-        transform: { x: 100, y: 100, width: 300, height: 120, rotation: 15 },
+        visible: false,
       }),
+      shape({
+        id: "arrow",
+        name: sharedName,
+        shape: "arrow",
+        strokeStyle: "dashed",
+      }),
+      text({ name: sharedName, text: "A $x^2$ B" }),
+      shape({ id: "dotted", shape: "ellipse", strokeStyle: "dotted" }),
+      shape({ id: "solid", shape: "line", strokeStyle: "solid" }),
     ]);
+    source.slides.push({
+      ...source.slides[0],
+      id: "slide-2",
+      objects: [shape({ id: "second-rect", strokeStyle: "solid" })],
+    });
+    source.pageNumbers = { ...DEFAULT_PAGE_NUMBERS };
     const zip = await exported(source);
-    const slide = await xml(zip, "ppt/slides/slide1.xml");
-    expect(all(slide, P, "pic")).toHaveLength(0);
-    const drawings = all(slide, P, "sp");
-    expect(drawings).toHaveLength(3);
-    expect(all(slide, A, "custGeom")).toHaveLength(3);
-    expect(all(slide, A, "close")).toHaveLength(2);
-    const shaftPoints = all(drawings[0], A, "pt");
-    expect(shaftPoints.map((point) => Number(point.getAttribute("x")))).toEqual(
-      [284 * EMU_PER_PX, 16 * EMU_PER_PX],
+    const first = await xml(zip, "ppt/slides/slide1.xml");
+    const drawings = all(first, P, "sp").filter(
+      (element) => !all(element, P, "txBody").length,
     );
-    for (const drawing of drawings) {
-      expect(all(drawing, A, "xfrm")[0].getAttribute("rot")).toBe(
-        String(15 * 60000),
-      );
-    }
-    for (const tip of drawings.slice(1)) {
-      const fill = [...tip.children].find(
-        (element) => element.localName === "spPr",
-      )!;
-      const solidFill = [...fill.children].find(
-        (element) => element.localName === "solidFill",
-      )!;
-      expect(all(solidFill, A, "srgbClr")[0].getAttribute("val")).toBe(
-        "654321",
-      );
-      expect(all(solidFill, A, "alpha")[0].getAttribute("val")).toBe("50000");
-      expect(all(all(tip, A, "ln")[0], A, "alpha")[0].getAttribute("val")).toBe(
-        "0",
-      );
-    }
-    expect(new XMLSerializer().serializeToString(slide)).not.toMatch(
-      /NaN|Infinity/,
-    );
+    const lines = drawings.map((node) => all(node, A, "ln")[0]);
+    expect(lines.map((line) => line.getAttribute("cap"))).toEqual([
+      null,
+      "rnd",
+      null,
+      "rnd",
+      "rnd",
+    ]);
+    expect(
+      [lines[1], lines[3], lines[4]].map((line) =>
+        all(line, A, "prstDash")[0].getAttribute("val"),
+      ),
+    ).toEqual(["dash", "sysDot", "solid"]);
+    expect(
+      drawings
+        .slice(0, 3)
+        .map((node) => all(node, P, "cNvPr")[0].getAttribute("name")),
+    ).toEqual([sharedName, sharedName, `${sharedName} (arrowhead 1)`]);
+    expect(all(first, P, "pic")).toHaveLength(1);
+    expect(nativeTexts(first)).toContain("1");
+    const second = await xml(zip, "ppt/slides/slide2.xml");
+    expect(
+      all(second, A, "ln").every((line) => !line.hasAttribute("cap")),
+    ).toBe(true);
   });
+
+  it.each([
+    {
+      direction: "reversed horizontal",
+      width: 300,
+      height: 0.01,
+      line: { start: { x: 1, y: 0 }, end: { x: 0, y: 0 } },
+      shaft: [
+        [284, 0],
+        [16, 0],
+      ],
+      triangles: [
+        [
+          [300, 0],
+          [284, -8.8],
+          [284, 8.8],
+        ],
+        [
+          [0, 0],
+          [16, -8.8],
+          [16, 8.8],
+        ],
+      ],
+    },
+    {
+      direction: "vertical",
+      width: 0.01,
+      height: 300,
+      line: { start: { x: 0, y: 0 }, end: { x: 0, y: 1 } },
+      shaft: [
+        [0, 16],
+        [0, 284],
+      ],
+      triangles: [
+        [
+          [0, 0],
+          [-8.8, 16],
+          [8.8, 16],
+        ],
+        [
+          [0, 300],
+          [-8.8, 284],
+          [8.8, 284],
+        ],
+      ],
+    },
+  ])(
+    "keeps $direction two-headed lines as editable paths with correctly placed tips",
+    async ({ width, height, line, shaft, triangles }) => {
+      const transform = { x: 100, y: 100, width, height, rotation: 15 };
+      const source = deck([
+        shape({
+          shape: "line",
+          fill: "none",
+          startArrow: true,
+          endArrow: true,
+          line,
+          transform,
+        }),
+      ]);
+      const zip = await exported(source);
+      const slide = await xml(zip, "ppt/slides/slide1.xml");
+      expect(all(slide, P, "pic")).toHaveLength(0);
+      const drawings = all(slide, P, "sp");
+      expect(drawings).toHaveLength(3);
+      expect(all(slide, A, "custGeom")).toHaveLength(3);
+      expect(all(slide, A, "close")).toHaveLength(2);
+      const pathPoints = (drawing: Element) =>
+        all(drawing, A, "pt").map((point) => [
+          Number(point.getAttribute("x")),
+          Number(point.getAttribute("y")),
+        ]);
+      expect(pathPoints(drawings[0])).toEqual(
+        shaft.map((point) => point.map((value) => value * EMU_PER_PX)),
+      );
+      for (const drawing of drawings) {
+        expect(all(drawing, A, "xfrm")[0].getAttribute("rot")).toBe(
+          String(15 * 60000),
+        );
+      }
+      const degrees = (transform.rotation * Math.PI) / 180;
+      const toSlide = (frame: typeof transform, x: number, y: number) => {
+        const dx = x - frame.width / 2;
+        const dy = y - frame.height / 2;
+        return [
+          frame.x +
+            frame.width / 2 +
+            dx * Math.cos(degrees) -
+            dy * Math.sin(degrees),
+          frame.y +
+            frame.height / 2 +
+            dx * Math.sin(degrees) +
+            dy * Math.cos(degrees),
+        ];
+      };
+      for (const [index, tip] of drawings.slice(1).entries()) {
+        const path = all(tip, A, "path")[0];
+        const off = all(tip, A, "off")[0];
+        const ext = all(tip, A, "ext")[0];
+        const w = Number(path.getAttribute("w"));
+        const h = Number(path.getAttribute("h"));
+        const vertices = pathPoints(tip);
+        const xs = vertices.map(([x]) => x);
+        const ys = vertices.map(([, y]) => y);
+        expect([Math.min(...xs), Math.max(...xs)]).toEqual([0, w]);
+        expect([Math.min(...ys), Math.max(...ys)]).toEqual([0, h]);
+        expect(w).toBeGreaterThan(EMU_PER_PX);
+        expect(h).toBeGreaterThan(EMU_PER_PX);
+        expect(ext.getAttribute("cx")).toBe(String(w));
+        expect(ext.getAttribute("cy")).toBe(String(h));
+        const frame = {
+          x: Number(off.getAttribute("x")) / EMU_PER_PX,
+          y: Number(off.getAttribute("y")) / EMU_PER_PX,
+          width: w / EMU_PER_PX,
+          height: h / EMU_PER_PX,
+          rotation: transform.rotation,
+        };
+        expect(vertices).toHaveLength(3);
+        for (const [pointIndex, [x, y]] of vertices.entries()) {
+          const [expectedX, expectedY] = toSlide(
+            transform,
+            ...(triangles[index][pointIndex] as [number, number]),
+          );
+          const [actualX, actualY] = toSlide(
+            frame,
+            x / EMU_PER_PX,
+            y / EMU_PER_PX,
+          );
+          expect(actualX).toBeCloseTo(expectedX, 3);
+          expect(actualY).toBeCloseTo(expectedY, 3);
+        }
+        const fill = [...tip.children].find(
+          (element) => element.localName === "spPr",
+        )!;
+        const solidFill = [...fill.children].find(
+          (element) => element.localName === "solidFill",
+        )!;
+        expect(all(solidFill, A, "srgbClr")[0].getAttribute("val")).toBe(
+          "654321",
+        );
+        expect(all(solidFill, A, "alpha")[0].getAttribute("val")).toBe("50000");
+        expect(
+          all(all(tip, A, "ln")[0], A, "alpha")[0].getAttribute("val"),
+        ).toBe("0");
+      }
+      expect(new XMLSerializer().serializeToString(slide)).not.toMatch(
+        /NaN|Infinity/,
+      );
+    },
+  );
 
   it("embeds rendered equation vectors with a fallback image instead of raw TeX", async () => {
     const source = deck([
