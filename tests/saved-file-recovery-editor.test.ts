@@ -317,9 +317,7 @@ describe("saved-file provenance across editor restart", () => {
 
     await tick();
     expect(snapshot().sessionId).toBe(sessionId);
-    expect(vi.mocked(saveDocumentRecovery).mock.calls.at(-1)?.[0]).toBe(
-      sessionId,
-    );
+    expect(saveDocumentRecovery).not.toHaveBeenCalled();
   });
 
   it("awaits the saved-file checkpoint and does not close while it is pending", async () => {
@@ -499,6 +497,13 @@ describe("saved-file provenance across editor restart", () => {
     );
     expect(snapshot().equationDrafts).toEqual([draft]);
     expect(snapshot().sessionId).toBe("saved-session-with-draft");
+    await tick();
+    expect(saveDocumentRecovery).toHaveBeenCalledWith(
+      "saved-session-with-draft",
+      expect.objectContaining({ id: deck.id }),
+      [draft],
+      expect.objectContaining({ file: snapshot().file }),
+    );
   });
 
   it("retains browser-download wording instead of presenting a recovered download as a native save", async () => {

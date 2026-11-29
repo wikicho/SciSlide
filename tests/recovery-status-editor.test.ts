@@ -178,6 +178,36 @@ describe("workspace and document-history status in the editor", () => {
     });
   }
 
+  it("does not write history for an unchanged file, even when the history is full", async () => {
+    vi.mocked(loadRecovery).mockReturnValue(null);
+    vi.mocked(saveDocumentRecovery).mockRejectedValue(new Error(failure));
+    await act(async () => root.render(createElement(App)));
+    await upload(initial);
+    await tick();
+    expect(saveWorkspaceRecovery).toHaveBeenCalledWith(
+      initial,
+      [],
+      expect.objectContaining({
+        file: { kind: "opened", name: "reopened.scislide" },
+      }),
+    );
+    expect(saveDocumentRecovery).not.toHaveBeenCalled();
+    expect(host.textContent).not.toContain(failure);
+
+    await click("Recovered documents");
+    expect(listDocumentRecoveries).toHaveBeenCalledOnce();
+    expect(saveDocumentRecovery).not.toHaveBeenCalled();
+    await click("Close recovered documents");
+    await act(async () => window.dispatchEvent(new Event("beforeunload")));
+    expect(saveDocumentRecovery).not.toHaveBeenCalled();
+
+    await editTitle("Talk A edited");
+    await tick();
+    expect(saveDocumentRecovery).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain(failure);
+    expect(title()).toBe("Talk A edited");
+  });
+
   it("keeps a history failure visible after the toast expires while the current workspace is saved", async () => {
     vi.mocked(saveDocumentRecovery).mockRejectedValueOnce(new Error(failure));
     await start();
@@ -305,8 +335,9 @@ describe("workspace and document-history status in the editor", () => {
     await upload(presentation("Talk A reopened", initial.id));
     expect(host.querySelector('[role="alertdialog"]')).toBeTruthy();
     await click("Discard changes");
+    await editTitle("Talk A edited after reopening");
     await tick();
-    expect(title()).toBe("Talk A reopened");
+    expect(title()).toBe("Talk A edited after reopening");
     expect(vi.mocked(saveDocumentRecovery).mock.calls.at(-1)![0]).not.toBe(
       oldSession,
     );
@@ -316,7 +347,7 @@ describe("workspace and document-history status in the editor", () => {
       oldHistory.reject(new Error("Old session history failed"));
       oldWorkspace.resolve("localStorage");
     });
-    expect(title()).toBe("Talk A reopened");
+    expect(title()).toBe("Talk A edited after reopening");
     expect(host.textContent).not.toContain("Old session history failed");
     expect(status()).not.toMatch(/history needs attention|limited storage/i);
     expect(findButton("Review recovered documents")).toBeUndefined();
