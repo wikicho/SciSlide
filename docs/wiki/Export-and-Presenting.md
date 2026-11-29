@@ -70,7 +70,7 @@ Editor and thumbnail views always show the complete layout. A timeline, exit eff
 
 ## Presenter display
 
-Set your displays to **Extend**, open SciSlide on the presenter’s monitor and choose **Present**. The desktop app opens the slides fullscreen on the other display. The presenter sees the current build, next slide, speaker notes, navigation and elapsed/remaining time. Set **Target minutes** and use **Pause / Resume / Reset timer** as needed.
+Set your displays to **Extend**, open SciSlide on the presenter’s monitor and choose **Present**. The desktop app opens the slides fullscreen on the other display. The presenter sees the current build, next slide, and speaker notes. The notes fill the right column in a wide window and sit below the previews in a narrow window. Scroll inside the notes to read longer scripts. The timer in the upper right shows elapsed and remaining time. Open it to set **Target minutes**, pause, resume, or reset. With the timer controls focused, **Escape** closes them.
 
 In a supported browser, allow window management and pop-ups. Double-click the audience slide to enter fullscreen. With a single display, **Present** plays the slideshow in the editor window. **Presenter display** can also open a separate notes window for manual placement. Videos play on the audience display. **End presentation** closes the separate window.
 

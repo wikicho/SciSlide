@@ -179,6 +179,7 @@ describe("shared audience and presenter shortcuts", () => {
     "<button><span>Next</span></button>",
     '<div role="button"><span>Next</span></div>',
     '<a href="#help"><span>Help</span></a>',
+    "<details><summary><span>Timer controls</span></summary></details>",
   ])("retains activation but allows Escape outside media in %s", (markup) => {
     const container = document.createElement("div");
     container.innerHTML = markup;

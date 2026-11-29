@@ -33,7 +33,7 @@ export function matchPlaybackShortcut(
       'input,textarea,select,video,audio,.video-player,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="combobox"],[role="slider"],[role="spinbutton"],dialog,[role="dialog"],[role="alertdialog"]',
     ) ||
     (element instanceof HTMLElement && element.isContentEditable) ||
-    (element?.closest('button,[role="button"],a[href]') &&
+    (element?.closest('button,[role="button"],a[href],summary') &&
       [" ", "Enter"].includes(event.key))
   )
     return null;

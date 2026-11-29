@@ -2320,22 +2320,37 @@ button .lucide {
 
 /* Presenter window deliberately contains no playable media. */
 .presenter-shell {
-  min-height: 100vh;
+  --presenter-gap: clamp(10px, 1.1vw, 24px);
+  min-height: 100dvh;
   background: #f2f5f8;
-  padding: 24px;
+  padding: var(--presenter-gap);
   color: #26394c;
   overflow: auto;
 }
+.presenter-shell:not(.presenter-message) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--presenter-gap);
+  height: 100dvh;
+}
 .presenter-shell header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  margin-bottom: 20px;
+  gap: var(--presenter-gap);
 }
 .presenter-shell h1 {
   font-size: 20px;
   margin: 0;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.presenter-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .presenter-shell h1 small {
   display: block;
@@ -2345,9 +2360,9 @@ button .lucide {
   color: #718092;
 }
 .presenter-shell h2 {
-  font-size: 12px;
-  margin: 0 0 12px;
-  color: #718092;
+  font-size: clamp(13px, 0.65vw, 18px);
+  margin: 0 0 10px;
+  color: #55677b;
 }
 .presenter-shell button {
   background: #fff;
@@ -2355,58 +2370,153 @@ button .lucide {
   border-radius: 6px;
   border: 1px solid #dce2e8;
 }
+.presenter-content {
+  flex: 1 0 244px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--presenter-gap);
+  min-width: 0;
+  min-height: 0;
+}
 .presenter-previews {
   display: grid;
-  grid-template-columns: 2fr 1fr;
-  gap: 20px;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--presenter-gap);
 }
 .presenter-previews section,
-.presenter-details section {
+.presenter-notes {
   background: #fff;
   border: 1px solid #dce2e8;
-  padding: 16px;
+  padding: clamp(10px, 1.15vw, 24px);
   border-radius: 8px;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 .presenter-previews .slide-scene {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
+  height: auto;
+  max-height: 25dvh;
+  margin-block: auto;
 }
-.presenter-details {
-  display: grid;
-  grid-template-columns: 2fr 1fr;
-  gap: 20px;
-  margin-top: 20px;
+.presenter-notes-body {
+  overflow: auto;
+  min-height: 0;
+  padding-inline-end: 8px;
+  overscroll-behavior: contain;
 }
 .presenter-notes p {
+  margin: 0;
+  max-width: 76ch;
   white-space: pre-wrap;
-  line-height: 1.6;
-  font-size: 16px;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  font-size: clamp(19px, calc(16px + 0.52vw), 34px);
+}
+.presenter-tools {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--presenter-gap);
+}
+.presenter-timer {
+  position: relative;
+  z-index: 2;
+}
+.presenter-timer summary {
+  display: flex;
+  align-items: center;
+  gap: clamp(7px, 0.65vw, 14px);
+  padding: 6px 12px;
+  border: 1px solid #26394c;
+  border-radius: 10px;
+  background: #26394c;
+  color: #fff;
+  box-shadow: 0 4px 12px #22364c25;
+  cursor: pointer;
+  user-select: none;
+}
+.presenter-timer summary::-webkit-details-marker {
+  display: none;
+}
+.presenter-timer summary > * {
+  pointer-events: none;
+}
+.presenter-timer summary:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 3px;
+}
+.presenter-timer[open] summary > .lucide-chevron-down {
+  transform: rotate(180deg);
 }
 .presenter-timer output {
-  display: block;
-  font-size: 38px;
+  min-width: 5ch;
+  font-size: clamp(22px, 1.2vw, 34px);
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
-  margin-bottom: 12px;
+  line-height: 1.15;
+}
+.presenter-timer summary > span {
+  display: grid;
+  font-size: 11px;
+  color: #d9e3ec;
+  line-height: 1.2;
+}
+.presenter-timer summary strong {
+  color: #fff;
+  font-size: clamp(13px, 0.65vw, 18px);
+  font-variant-numeric: tabular-nums;
+}
+.presenter-timer summary .timer-over,
+.presenter-timer summary .timer-over strong {
+  color: #ffc2a3;
+}
+.presenter-timer-controls {
+  position: absolute;
+  top: calc(100% + 8px);
+  inset-inline-end: 0;
+  width: 236px;
+  max-width: calc(100vw - 2 * var(--presenter-gap));
+  background: #fff;
+  border: 1px solid #dce2e8;
+  border-radius: 8px;
+  box-shadow: 0 10px 28px #22364c2b;
+  padding: 12px;
 }
 .presenter-timer label {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   font-size: 12px;
 }
-.presenter-timer input {
-  width: 70px;
+.presenter-timer input[type="number"] {
+  width: 62px;
+  border: 1px solid #dce2e8;
+  border-radius: 4px;
+  padding: 5px;
 }
-.presenter-timer .timer-over {
-  color: #b44747;
+.presenter-timer-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+.presenter-timer-buttons button {
+  font-size: 12px;
+  padding: 7px;
 }
 .presenter-navigation {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 20px;
-  margin-top: 20px;
+  gap: var(--presenter-gap);
+}
+.presenter-navigation span {
+  min-width: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 .presenter-message {
   display: grid;
@@ -2414,34 +2524,41 @@ button .lucide {
   justify-content: center;
   text-align: center;
 }
-@media (min-width: 701px) {
-  .presenter-shell:not(.presenter-message) {
-    display: flex;
-    flex-direction: column;
-    height: 100dvh;
-  }
-  .presenter-previews {
-    flex: 1 0 150px;
-    min-height: 150px;
+@media (min-width: 1000px) and (min-height: 540px) {
+  .presenter-content {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
   }
-  .presenter-previews section {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
+  .presenter-previews {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 2fr) minmax(0, 1fr);
   }
   .presenter-previews .slide-scene {
     flex: 1;
     min-height: 0;
     height: 0;
+    max-height: none;
   }
-  .presenter-details {
-    flex: 0 0 max(216px, 28%);
-    min-height: 0;
-    grid-template-rows: minmax(0, 1fr);
+}
+@media (max-width: 560px) {
+  .presenter-shell h1 {
+    flex-basis: 100%;
   }
-  .presenter-details section {
-    overflow: auto;
+  .presenter-tools {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .presenter-tools > button {
+    min-width: 0;
+    padding-inline: 8px;
+  }
+  .presenter-timer-controls {
+    inset-inline: 0 auto;
+  }
+}
+@media (max-width: 360px) {
+  .presenter-timer summary > .lucide-timer {
+    display: none;
   }
 }
 .presentation-toast {
@@ -2456,13 +2573,6 @@ button .lucide {
   z-index: 3;
 }
 @media (max-width: 700px) {
-  .presenter-shell {
-    padding: 12px;
-  }
-  .presenter-previews,
-  .presenter-details {
-    grid-template-columns: 1fr;
-  }
   .equation-library-style {
     grid-template-columns: 1fr;
   }
@@ -2492,15 +2602,6 @@ button .lucide {
   background: transparent;
   font: inherit;
   height: 34px;
-}
-.presenter-timer button {
-  font-size: 12px;
-}
-.presenter-timer input {
-  border: 1px solid #dce2e8;
-  border-radius: 4px;
-  padding: 5px;
-  font: inherit;
 }
 .toolbar {
   border: 0;

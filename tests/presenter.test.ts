@@ -405,6 +405,25 @@ describe("presenter window", () => {
     expect(actions()).toEqual([{ type: "action", action: "exit" }]);
   });
 
+  it("lets Escape dismiss timer controls before ending playback", async () => {
+    await render();
+    const timer = host.querySelector<HTMLDetailsElement>(".presenter-timer")!;
+    const summary = timer.querySelector("summary")!;
+    expect(timer.open).toBe(false);
+    await act(async () => summary.click());
+    expect(timer.open).toBe(true);
+    const targetMinutes = timer.querySelector("input")!;
+    targetMinutes.focus();
+    expect((await key("Escape", {}, targetMinutes)).defaultPrevented).toBe(
+      true,
+    );
+    expect(timer.open).toBe(false);
+    expect(document.activeElement).toBe(summary);
+    expect(actions()).toEqual([]);
+    expect((await key("Escape", {}, summary)).defaultPrevented).toBe(true);
+    expect(actions()).toEqual([{ type: "action", action: "exit" }]);
+  });
+
   it("gives Escape to editable and media controls while allowing buttons to end playback", async () => {
     await render();
     expect(
