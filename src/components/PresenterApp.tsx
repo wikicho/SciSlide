@@ -1,10 +1,16 @@
-import { ChevronDown, Timer } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ChevronDown, Minus, Plus, Timer } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { desktop } from "../lib/desktop";
 import type { Deck } from "../lib/model";
 import { SlideScene } from "./SlideScene";
 import { maxBuildStep } from "../lib/presentation";
 import type { PresenterAction, PresenterState } from "../lib/presenter";
 import { usePresentationReceiver } from "./usePresentationReceiver";
+
+const NOTES_ZOOM_KEY = "scislide.presenter-notes-zoom";
+const NOTES_ZOOM_MIN = 70;
+const NOTES_ZOOM_MAX = 160;
+const NOTES_ZOOM_STEP = 10;
 
 function clock(seconds: number): string {
   const value = Math.max(0, Math.floor(seconds));
@@ -109,15 +115,7 @@ export function PresenterDisplay({
             )}
           </section>
         </div>
-        <section
-          className="presenter-notes"
-          aria-labelledby="presenter-notes-heading"
-        >
-          <h2 id="presenter-notes-heading">Speaker notes</h2>
-          <div className="presenter-notes-body" key={current.id}>
-            <p>{current.notes || "No speaker notes for this slide."}</p>
-          </div>
-        </section>
+        <PresenterNotes slideId={current.id} notes={current.notes} />
       </div>
       <nav className="presenter-navigation">
         <button
@@ -139,6 +137,95 @@ export function PresenterDisplay({
         </button>
       </nav>
     </main>
+  );
+}
+
+function PresenterNotes({
+  slideId,
+  notes,
+}: {
+  slideId: string;
+  notes?: string;
+}) {
+  const canZoom = desktop?.platform === "linux";
+  const [zoom, setZoom] = useState(() => {
+    if (canZoom) {
+      try {
+        const saved = Number(localStorage.getItem(NOTES_ZOOM_KEY));
+        if (
+          saved >= NOTES_ZOOM_MIN &&
+          saved <= NOTES_ZOOM_MAX &&
+          saved % NOTES_ZOOM_STEP === 0
+        )
+          return saved;
+      } catch {
+        // The current presentation can still zoom without local storage.
+      }
+    }
+    return 100;
+  });
+  const changeZoom = (next: number) => {
+    setZoom(next);
+    try {
+      localStorage.setItem(NOTES_ZOOM_KEY, String(next));
+    } catch {
+      // Keep the zoom for the current presentation.
+    }
+  };
+  return (
+    <section
+      className="presenter-notes"
+      aria-labelledby="presenter-notes-heading"
+    >
+      <div className="presenter-notes-heading">
+        <h2 id="presenter-notes-heading">Speaker notes</h2>
+        {canZoom && (
+          <div
+            className="presenter-notes-zoom"
+            role="group"
+            aria-label="Speaker notes zoom"
+          >
+            <button
+              type="button"
+              aria-label="Zoom out speaker notes"
+              title="Zoom out speaker notes"
+              disabled={zoom === NOTES_ZOOM_MIN}
+              onClick={() => changeZoom(zoom - NOTES_ZOOM_STEP)}
+            >
+              <Minus size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={`Reset speaker notes zoom (current: ${zoom}%)`}
+              title="Reset speaker notes zoom to 100%"
+              onClick={() => changeZoom(100)}
+            >
+              {zoom}%
+            </button>
+            <button
+              type="button"
+              aria-label="Zoom in speaker notes"
+              title="Zoom in speaker notes"
+              disabled={zoom === NOTES_ZOOM_MAX}
+              onClick={() => changeZoom(zoom + NOTES_ZOOM_STEP)}
+            >
+              <Plus size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="presenter-notes-body" key={slideId}>
+        <p
+          style={
+            zoom === 100
+              ? undefined
+              : ({ "--presenter-notes-scale": zoom / 100 } as CSSProperties)
+          }
+        >
+          {notes || "No speaker notes for this slide."}
+        </p>
+      </div>
+    </section>
   );
 }
 

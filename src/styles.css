@@ -2400,6 +2400,36 @@ button .lucide {
   max-height: 25dvh;
   margin-block: auto;
 }
+.presenter-notes-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.presenter-notes-heading h2 {
+  margin: 0;
+}
+.presenter-notes-zoom {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.presenter-notes-zoom button {
+  display: grid;
+  place-items: center;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 7px;
+  font-variant-numeric: tabular-nums;
+}
+.presenter-notes-zoom button:nth-child(2) {
+  min-width: 48px;
+}
+.presenter-notes-zoom button:hover:not(:disabled) {
+  background: #eff3f5;
+}
 .presenter-notes-body {
   overflow: auto;
   min-height: 0;
@@ -2412,7 +2442,9 @@ button .lucide {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.55;
-  font-size: clamp(19px, calc(16px + 0.52vw), 34px);
+  font-size: calc(
+    clamp(19px, 16px + 0.52vw, 34px) * var(--presenter-notes-scale, 1)
+  );
 }
 .presenter-tools {
   margin-inline-start: auto;

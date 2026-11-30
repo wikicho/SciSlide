@@ -114,6 +114,7 @@ describe("presenter window", () => {
   });
   afterEach(async () => {
     await act(async () => root.unmount());
+    localStorage.removeItem("scislide.presenter-notes-zoom");
     audience.close();
     host.remove();
     vi.restoreAllMocks();
@@ -193,6 +194,60 @@ describe("presenter window", () => {
     expect(elapsed()).toBe("00:15");
     expect(TestBroadcastChannel.instances).toEqual([audience]);
   });
+
+  it("zooms only the Linux desktop speaker notes and remembers the chosen size", async () => {
+    nativeBridge.platform = "linux";
+    await render();
+    const zoomIn = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Zoom in speaker notes"]',
+    )!;
+    const zoomOut = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Zoom out speaker notes"]',
+    )!;
+    const reset = host.querySelector<HTMLButtonElement>(
+      '[title="Reset speaker notes zoom to 100%"]',
+    )!;
+    const scale = () =>
+      host
+        .querySelector<HTMLElement>(".presenter-notes-body p")
+        ?.style.getPropertyValue("--presenter-notes-scale");
+    expect(reset.textContent).toBe("100%");
+    await act(async () => zoomIn.click());
+    expect(scale()).toBe("1.1");
+    expect(
+      host.querySelector("[data-scene-slide]")?.getAttribute("style"),
+    ).toBeNull();
+    expect(actions()).toEqual([]);
+    state = { ...state, slideId: deck.slides[1].id };
+    await send({ type: "state", state });
+    expect(scale()).toBe("1.1");
+    for (let step = 0; step < 8; step++) await act(async () => zoomIn.click());
+    expect(reset.textContent).toBe("160%");
+    expect(zoomIn.disabled).toBe(true);
+    await act(async () => reset.click());
+    expect(scale()).toBe("");
+    for (let step = 0; step < 5; step++) await act(async () => zoomOut.click());
+    expect(reset.textContent).toBe("70%");
+    expect(zoomOut.disabled).toBe(true);
+
+    // Reopen the presenter display with the same app profile.
+    await act(async () => root.render(null));
+    await render();
+    expect(scale()).toBe("0.7");
+  });
+
+  it.each(["darwin", "win32", undefined])(
+    "keeps speaker note zoom controls out of non-Linux desktop displays (%s)",
+    async (platform) => {
+      nativeBridge.platform = platform;
+      localStorage.setItem("scislide.presenter-notes-zoom", "150");
+      await render();
+      expect(host.querySelector(".presenter-notes-zoom")).toBeNull();
+      expect(
+        host.querySelector(".presenter-notes-body p")?.getAttribute("style"),
+      ).toBeNull();
+    },
+  );
 
   it("accepts only a complete presenter token and keeps each session on its own channel", () => {
     expect(presenterToken(`#presenter=${token}`)).toBe(token);
