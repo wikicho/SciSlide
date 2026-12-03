@@ -102,6 +102,7 @@ describe("document model", () => {
       expect(migrated.pageNumbers).toBeUndefined();
       expect(resolvePageNumber(migrated, 0)).toBeNull();
       expect(migrated.slides).toEqual(deck.slides);
+      expect(migrated.slides[0]).not.toHaveProperty("transition");
       expect(isVisibleAtStep(migrated.slides[0].objects[0], 0)).toBe(true);
     },
   );
@@ -171,6 +172,30 @@ describe("document model", () => {
       object.build = { step: 1, effect: "fade", durationMs };
       expect(() => validateDeck(deck)).toThrow();
     }
+  });
+
+  it.each([
+    [{ effect: "dissolve" }, "effect"],
+    [{ direction: "diagonal" }, "direction"],
+    [{ durationMs: 99 }, "duration"],
+    [{ durationMs: 2001 }, "duration"],
+    [{ durationMs: Infinity }, "finite number"],
+    [{ durationMs: 250.5 }, "integer"],
+  ])("rejects malformed transition settings %j", (invalid, message) => {
+    const deck = createDemoDeck();
+    const slides = [
+      {
+        ...deck.slides[0],
+        transition: {
+          effect: "push",
+          direction: "left",
+          durationMs: 300,
+          ...invalid,
+        },
+      },
+      ...deck.slides.slice(1),
+    ];
+    expect(() => validateDeck({ ...deck, slides })).toThrow(message);
   });
 
   it("shows the final static state and visits populated builds only during a presentation", () => {

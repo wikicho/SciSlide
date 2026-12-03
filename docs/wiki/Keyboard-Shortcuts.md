@@ -70,7 +70,7 @@ Text-formatting shortcuts act on whole selected text objects. Text-field cursor,
 
 **Page Down / Page Up** navigates slides; **Home / End** selects first/last. Compact Mac keyboards send these using **Fn+↓ / ↑** and **Fn+← / →**.
 
-When a thumbnail has focus, **Up / Down** selects slides and **Delete / Backspace** removes the focused slide. Duplication targets the focused thumbnail even with a canvas object selection, then selects and focuses the copy. Navigation and deletion ignore held-key repetition. Published 0.6.2 still duplicates the active slide if Tab has focused an inactive thumbnail, so click or navigate to select it in that release. The following reorder commands also require thumbnail focus:
+When a thumbnail has focus, **Up / Down** selects slides. Hold either arrow to move through the list continuously. **Delete / Backspace** removes one focused slide per press. Duplication targets the focused thumbnail even with a canvas object selection, then selects and focuses the copy. Published 0.6.2 still duplicates the active slide if Tab has focused an inactive thumbnail, so click or navigate to select it in that release. The following reorder commands also require thumbnail focus:
 
 | Action                  | macOS       | Windows              | Ubuntu/Linux                  |
 | ----------------------- | ------------------------ | -------------------- | ----------------------------- |
@@ -89,7 +89,7 @@ All platforms also support dragging thumbnails and the move buttons; see [[Editi
 | Export all slides as PDF    | ⌘+Option+Shift+P                 | Ctrl+Alt+P | Ctrl+Alt+P                |
 | Export current slide as SVG | ⌘+Option+S                       | Ctrl+Alt+S | Ctrl+Alt+S                |
 
-During a slideshow, **Right / Down / Space / Page Down** advances a build or slide; **Left / Up / Page Up** goes back; **Home / End** selects first/last; **Escape** exits. Windows/Linux also accept **Enter** to advance and **Backspace** to go back. Windows adds **N / P**; Linux adds **-** to exit; macOS adds **Q** to exit outside text fields/media controls. Audience and presenter share the same focus rules. Editable/media controls retain all keys, including Escape; focused buttons retain Space/Enter. Plain Escape exits with presentation focus. Navigation, Home/End, and exit ignore auto-repeat. Shift+arrow preserves ordinary build navigation, while other shifted playback keys are ignored.
+During a slideshow, **Right / Down / Space / Page Down** advances a build or slide. **Left / Up / Page Up** goes back, **Home / End** selects first/last, and **Escape** exits. Hold any arrow key to move continuously through builds and slides. This also works with **Shift+arrow**. Other playback keys act once per press. Windows/Linux also accept **Enter** to advance and **Backspace** to go back. Windows adds **N / P**, Linux adds **-** to exit, and macOS adds **Q** to exit outside text fields and media controls. Audience and presenter share the same focus rules. Editable and media controls retain all keys, including Escape. Focused buttons retain Space/Enter.
 
 Compatibility aliases include **⌘+Shift+S**, **⌘+G / ⌘+Shift+G** and canvas **⌘+Enter** on macOS; **Ctrl+Shift+Z**, **Ctrl+Enter** and **Ctrl+Shift+/** on Windows/Linux. Linux also retains **Ctrl+D**, **Ctrl+G**, **Ctrl+Alt+=** equation insertion and **Ctrl+Shift+Up / Down / Home / End** thumbnail reordering. Linux **Ctrl+Shift+G** now groups.
 

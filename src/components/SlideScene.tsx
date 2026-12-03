@@ -1,4 +1,12 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { CSSProperties, PointerEvent } from "react";
 import type {
   Deck,
@@ -9,6 +17,7 @@ import type {
   TextObject,
 } from "../lib/model";
 import { renderObjectEquation } from "../lib/equation-renderer";
+import type { Bounds } from "../lib/drawing";
 import type { RenderedEquation } from "../lib/equations";
 import { wrapText } from "../lib/layout";
 import {
@@ -18,7 +27,7 @@ import {
 } from "../lib/inline-math";
 import { InlineMathText } from "./InlineMathText";
 import { resolvePageNumber } from "../lib/model";
-import { isVisibleAtStep } from "../lib/presentation";
+import { isVisibleAtStep, isVisibleInOutput } from "../lib/presentation";
 import { VideoPlaceholder, VideoView } from "./VideoView";
 import { ShapeView } from "./ShapeView";
 import { FigureView } from "./FigureView";
@@ -27,6 +36,7 @@ import { InlineTextEditor } from "./InlineTextEditor";
 import type { CanvasTextEditing } from "./InlineTextEditor";
 import type { SceneGuide } from "./SmartGuideOverlay";
 import { isLineShape, lineEndpoints } from "../lib/shape-geometry";
+import { layoutPlaceholderPrompt } from "../lib/media-placeholders";
 import {
   exportTextFontFamily,
   effectiveTextFontFamily,
@@ -48,16 +58,14 @@ export function EquationView({
   const size = object.style.fontSize ?? deck.theme.equation.fontSize;
   const color = object.style.color ?? deck.theme.equation.color;
   const [result, setResult] = useState<RenderedEquation | null>(null);
+  const scale = object.renderScale ?? 1;
   const [error, setError] = useState("");
   useEffect(() => {
     let active = true;
     setError("");
-    renderObjectEquation(object, deck)
+    renderObjectEquation({ ...object, renderScale: undefined }, deck)
       .then((r) => {
-        if (active) {
-          setResult(r);
-          onMetrics?.(object.id, r.width, r.height);
-        }
+        if (active) setResult(r);
       })
       .catch((e) => {
         if (active) {
@@ -76,9 +84,17 @@ export function EquationView({
     object.displayMode,
     object.id,
     object.renderer,
-    object.localTex,
-    onMetrics,
+    object.localTex?.engine,
+    object.localTex?.preamble,
+    object.localTex?.render?.inputFingerprint,
+    object.localTex?.render?.svg,
+    object.localTex?.render?.width,
+    object.localTex?.render?.height,
   ]);
+  useLayoutEffect(() => {
+    if (result)
+      onMetrics?.(object.id, result.width * scale, result.height * scale);
+  }, [result, scale, object.id, onMetrics]);
   if (error)
     return (
       <g>
@@ -104,6 +120,7 @@ export function EquationView({
   return (
     <g
       aria-label={object.description || object.latex}
+      transform={scale === 1 ? undefined : `scale(${scale})`}
       dangerouslySetInnerHTML={{
         __html:
           (result.fallbackGlyphs?.length
@@ -132,6 +149,91 @@ interface TextMeasurement {
   lines: string[];
 }
 
+interface GroupHandles {
+  bounds: Bounds;
+  canResize: boolean;
+  onResize: (event: PointerEvent<SVGRectElement>) => void;
+  onRotate: (event: PointerEvent<SVGCircleElement>) => void;
+}
+
+function GroupSelection({
+  handles: { bounds, canResize, onResize, onRotate },
+  scale,
+  slideSize,
+}: {
+  handles: GroupHandles;
+  scale: number;
+  slideSize: Deck["slideSize"];
+}) {
+  const unit = 1 / (Number.isFinite(scale) && scale > 0 ? scale : 1);
+  const radius = 7 * unit;
+  const gap = 23 * unit;
+  const { x, y, width, height } = bounds;
+  const keepOnSlide = (value: number, extent: number) => {
+    const inset = Math.min(radius, extent / 2);
+    return Math.max(inset, Math.min(extent - inset, value));
+  };
+  const rotateX = keepOnSlide(x + width / 2, slideSize.width);
+  const rotateY = keepOnSlide(
+    y - gap >= radius ? y - gap : y + gap,
+    slideSize.height,
+  );
+  const resizeX = keepOnSlide(x + width, slideSize.width);
+  const resizeY = keepOnSlide(y + height, slideSize.height);
+
+  return (
+    <g
+      data-group-selection="true"
+      fill="none"
+      stroke="var(--ui-accent, #5268c8)"
+      strokeWidth="2"
+      pointerEvents="none"
+    >
+      <rect {...bounds} vectorEffect="non-scaling-stroke" />
+      <line
+        x1={x + width / 2}
+        y1={y}
+        x2={rotateX}
+        y2={rotateY}
+        vectorEffect="non-scaling-stroke"
+      />
+      <circle
+        cx={rotateX}
+        cy={rotateY}
+        r={radius}
+        fill="white"
+        pointerEvents="all"
+        vectorEffect="non-scaling-stroke"
+        style={{ cursor: "grab", touchAction: "none" }}
+        role="button"
+        aria-label="Rotate group"
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          onRotate(event);
+        }}
+      />
+      {canResize && (
+        <rect
+          x={resizeX - radius}
+          y={resizeY - radius}
+          width={radius * 2}
+          height={radius * 2}
+          fill="white"
+          pointerEvents="all"
+          vectorEffect="non-scaling-stroke"
+          style={{ cursor: "nwse-resize", touchAction: "none" }}
+          role="button"
+          aria-label="Resize group"
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            onResize(event);
+          }}
+        />
+      )}
+    </g>
+  );
+}
+
 export const SlideScene = memo(function SlideScene({
   deck,
   slide,
@@ -147,12 +249,14 @@ export const SlideScene = memo(function SlideScene({
   drawing = false,
   guides = [],
   guideScale = 1,
+  groupHandles,
   draftShape,
   onMetrics,
   metrics = {},
   slideIndex = deck.slides.findIndex((candidate) => candidate.id === slide.id),
   presentationStep,
   playback = false,
+  animateBuilds = true,
   playMedia = true,
   textEditing,
 }: {
@@ -174,12 +278,14 @@ export const SlideScene = memo(function SlideScene({
   drawing?: boolean;
   guides?: SceneGuide[];
   guideScale?: number;
+  groupHandles?: GroupHandles;
   draftShape?: ShapeObject;
   onMetrics?: (id: string, w: number, h: number) => void;
   metrics?: Record<string, { width: number; height: number }>;
   slideIndex?: number;
   presentationStep?: number;
   playback?: boolean;
+  animateBuilds?: boolean;
   /** Presenter previews follow builds without starting a second media player. */
   playMedia?: boolean;
   textEditing?: CanvasTextEditing;
@@ -193,6 +299,8 @@ export const SlideScene = memo(function SlideScene({
             object.visible,
         )
       : undefined;
+  const groupSelection =
+    !playback && !drawing && !editingObject ? groupHandles : undefined;
   const pageNumber = resolvePageNumber(deck, slideIndex);
   const [localMetrics, setLocalMetrics] = useState<
     Record<string, { width: number; height: number }>
@@ -460,12 +568,28 @@ export const SlideScene = memo(function SlideScene({
       />
       {slide.objects
         .filter((o) =>
-          isVisibleAtStep(o, playback ? presentationStep : undefined),
+          playback
+            ? isVisibleInOutput(o, presentationStep)
+            : isVisibleAtStep(o),
         )
         .map((original) => {
           const o = preview[original.id] ?? original,
             t = o.transform;
+          const placeholderPrompt = playback
+            ? undefined
+            : layoutPlaceholderPrompt(o);
+          const blankTextPrompt =
+            placeholderPrompt && o.type === "text" && !o.text.trim()
+              ? placeholderPrompt
+              : undefined;
           const line = o.type === "shape" && isLineShape(o);
+          const fade =
+            playback &&
+            animateBuilds &&
+            o.build?.step &&
+            o.build.effect === "fade"
+              ? o.build
+              : undefined;
           const editable = !o.locked && !o.groupId;
           const selectionColor =
             o.type === "text"
@@ -489,20 +613,22 @@ export const SlideScene = memo(function SlideScene({
           return (
             <g
               key={`${slide.id}:${o.id}`}
+              data-motion-object={playback ? o.id : undefined}
+              data-motion-width={playback ? w : undefined}
+              data-motion-height={playback ? h : undefined}
+              data-motion-center-y={playback ? (o.type === "text" && o.autoFit !== "content" ? t.height : h) / 2 : undefined}
               transform={`translate(${t.x} ${t.y}) rotate(${t.rotation} ${w / 2} ${(o.type === "text" && o.autoFit !== "content" ? t.height : h) / 2})`}
               opacity={o.opacity}
               className={[
                 onPointer && !o.locked ? "canvas-object" : "",
-                playback && o.build?.step && o.build.effect === "fade"
-                  ? "build-fade"
-                  : "",
+                fade ? "build-fade" : "",
               ]
                 .filter(Boolean)
                 .join(" ")}
               style={
-                playback && o.build?.effect === "fade"
+                fade
                   ? ({
-                      animationDuration: `${o.build.durationMs}ms`,
+                      animationDuration: `${fade.durationMs}ms`,
                       "--build-opacity": o.opacity,
                     } as CSSProperties)
                   : undefined
@@ -520,7 +646,7 @@ export const SlideScene = memo(function SlideScene({
               )}
               {o.type === "text" &&
                 editingObject?.id !== o.id &&
-                (needsInlineTextLayout(o) ? (
+                (!blankTextPrompt && needsInlineTextLayout(o) ? (
                   <InlineMathText
                     object={o}
                     deck={deck}
@@ -534,6 +660,7 @@ export const SlideScene = memo(function SlideScene({
                 ) : (
                   <text
                     fill={o.color}
+                    opacity={blankTextPrompt ? 0.58 : undefined}
                     fontSize={o.fontSize}
                     fontWeight={exportTextFontWeight(
                       inlinePlainText(o.text),
@@ -552,7 +679,10 @@ export const SlideScene = memo(function SlideScene({
                           : "start"
                     }
                   >
-                    {textFrames[o.id].lines.map((line, i) => (
+                    {(blankTextPrompt
+                      ? [blankTextPrompt]
+                      : textFrames[o.id].lines
+                    ).map((line, i) => (
                       <tspan
                         key={i}
                         x={
@@ -570,6 +700,24 @@ export const SlideScene = memo(function SlideScene({
                   </text>
                 ))}
               {o.type === "shape" && <ShapeView object={o} />}
+              {o.type === "shape" && placeholderPrompt && (
+                <text
+                  x={w / 2}
+                  y={h / 2}
+                  fill={o.stroke === "none" ? "#657489" : o.stroke}
+                  fontFamily={deck.theme.fontFamily}
+                  fontSize={Math.min(
+                    w / 9,
+                    h / 4,
+                    deck.slideSize.height * 0.026,
+                  )}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  pointerEvents="none"
+                >
+                  {placeholderPrompt}
+                </text>
+              )}
               {o.type === "figure" && (
                 <FigureView
                   object={o}
@@ -617,7 +765,7 @@ export const SlideScene = memo(function SlideScene({
                     pointerEvents="all"
                   />
                 ))}
-              {!playback && selected.includes(o.id) && (
+              {!playback && !groupSelection && selected.includes(o.id) && (
                 <g className="selection">
                   {line && o.type === "shape" ? (
                     <>
@@ -712,6 +860,13 @@ export const SlideScene = memo(function SlideScene({
           guides={guides}
           slideSize={deck.slideSize}
           scale={guideScale}
+        />
+      )}
+      {groupSelection && (
+        <GroupSelection
+          handles={groupSelection}
+          scale={guideScale}
+          slideSize={deck.slideSize}
         />
       )}
       {pageNumber && (

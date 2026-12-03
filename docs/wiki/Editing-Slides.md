@@ -4,13 +4,13 @@ These instructions describe the **0.7.5 development source**; use a newly built 
 
 ## Slides and layouts
 
-**New slide** or **+** opens the current theme's layout picker and inserts your choice after the current slide. **Blank slide** is also available. Keynote White has fifteen layouts; the other four themes share fourteen Scientific/Keynote-inspired layouts with category filters.
+Open **Choose slide layout** next to **New slide**. Applying a layout or choosing **Blank slide** inserts it after the current slide. Keynote White has fifteen layouts. The other presentation themes share fourteen Scientific and Keynote-inspired layouts with category filters.
 
 Drag a thumbnail above or below another to reorder slides. The teal insertion line shows the destination; dragging near the list's edges scrolls it. Press **Escape** or release outside the list to cancel. **Move slide up/down** buttons offer another route. Reordering is undoable and updates page numbers and export order.
 
-Use slide settings for titles, backgrounds and speaker notes. Layouts contain editable objects rather than linked masters. Photo/video areas are placeholders for your own media.
+Choose **Customize** on a built-in layout or **Customize blank** to edit a copy in the current document. Use the ordinary canvas controls to arrange and style it, then choose **Save layout → Save as new layout**. To revise a saved layout, choose **Edit layout** on its gallery card, then **Save layout → Update**. Slides already created from that layout keep their own copies.
 
-In **Keynote White**, select a single Photo placeholder frame, icon or label before choosing **Figure** to fill its frame. The imported figure keeps the frame's position and size with a reversible centered crop. Select one Video placeholder before **Video** to fill it. Other imports use ordinary free placement.
+Use **Insert** to add **Title**, **Text**, **Photo** and **Video** placeholders. Double-click an empty title or text slot to enter content. Select a photo placeholder before choosing **Figure** to fill the frame with a reversible centered crop. Select a video placeholder before choosing **Insert → Video**. In Keynote White layouts, the existing photo and video icons and labels also select their media slot. Empty placeholders added from **Insert** appear in the editor and are omitted from playback and exports.
 
 ## Text and selection
 
@@ -54,7 +54,7 @@ Inspector and Objects & Layers have independent visibility. Their toolbar button
 
 Format shows a member's effective group lock and explains when another member caused it. **Lock group / Unlock group** changes the whole group; independent objects keep their own **Lock object / Unlock object** action. Layers still provides individual member locks.
 
-**Group objects** keeps a selection together for moving and duplication. **Ungroup objects** preserves member positions. Groups are flat and saved with the deck. Ungroup before resizing, rotating or editing an individual member's endpoints; nested groups and whole-group scaling/rotation are not supported.
+**Group objects** keeps a selection together. Select an unlocked group and drag its lower-right handle for proportional resizing or its round handle to rotate around the group center. Hold **Shift** to rotate in 15° increments. **Format → Arrange → Group geometry** offers numeric controls. Each group transform is one Undo step and includes hidden members. **Ungroup objects** preserves each member's current geometry.
 
 Smart guides indicate matching edges, centers and equal gaps while moving. Resize guides help independent, unrotated objects match widths/heights. Figures/videos preserve aspect ratio; hold **Shift** to preserve it for text and ordinary shapes. Equation resizing changes font size.
 

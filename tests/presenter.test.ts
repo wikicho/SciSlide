@@ -6,7 +6,11 @@ import { PresenterApp, PresenterDisplay } from "../src/components/PresenterApp";
 import { AudienceApp } from "../src/components/AudienceApp";
 import { createDemoDeck } from "../src/lib/model";
 import type { Deck } from "../src/lib/model";
-import { presenterChannelName, presenterToken } from "../src/lib/presenter";
+import {
+  presenterChannelName,
+  presenterToken,
+  validatePresenterState,
+} from "../src/lib/presenter";
 import type { PresenterMessage, PresenterState } from "../src/lib/presenter";
 
 const nativeBridge = vi.hoisted(() => ({
@@ -35,7 +39,8 @@ vi.mock("../src/components/SlideScene", () => ({
     playMedia?: boolean;
     presentationStep?: number;
   }) =>
-    createElement("div", {
+    createElement("svg", {
+      className: "slide-scene",
       "data-scene-slide": slide.id,
       "data-playback": String(playback ?? false),
       "data-media": String(playMedia),
@@ -316,6 +321,97 @@ describe("presenter window", () => {
     expect(host.querySelector(".audience-view")?.childElementCount).toBe(0);
   });
 
+  it("shares normalized pointer movement from the presenter's current slide only", async () => {
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
+      window.setTimeout(() => callback(Date.now()), 16),
+    );
+    vi.stubGlobal("cancelAnimationFrame", window.clearTimeout);
+    await render();
+    const presenter = TestBroadcastChannel.instances.find(
+      (item) => item !== audience,
+    )!;
+    const pointers = () =>
+      presenter.sent.filter((message) => message.type === "pointer");
+    const current = host.querySelector<SVGSVGElement>(
+      ".playback-scene-current svg.slide-scene",
+    )!;
+    const next = host.querySelector<SVGSVGElement>(
+      `[data-scene-slide="${deck.slides[1].id}"]`,
+    )!;
+    const notes = host.querySelector<HTMLElement>(".presenter-notes")!;
+    vi.spyOn(current, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(40, 60, 760, 360),
+    );
+    const move = (target: Element, clientX = 260) =>
+      act(async () => {
+        const event = new MouseEvent("pointermove", {
+          bubbles: true,
+          clientX,
+          clientY: 330,
+        });
+        Object.defineProperty(event, "pointerType", { value: "mouse" });
+        target.dispatchEvent(event);
+      });
+    const initial = pointers();
+    await move(notes);
+    await move(next);
+    await tick(16);
+    expect(pointers()).toEqual(initial);
+    await move(current, 160);
+    await move(current);
+    await tick(16);
+    const normalized = {
+      type: "pointer",
+      pointer: { slideId: state.slideId, x: 0.25, y: 0.75 },
+    };
+    expect(pointers().slice(initial.length)).toEqual([normalized]);
+    await move(current, 55);
+    await tick(16);
+    expect(pointers().at(-1)).toEqual({ type: "pointer", pointer: null });
+    await move(current);
+    await tick(16);
+    expect(pointers().at(-1)).toEqual(normalized);
+    await act(async () =>
+      current.dispatchEvent(
+        new MouseEvent("pointerout", { bubbles: true, relatedTarget: notes }),
+      ),
+    );
+    expect(pointers().at(-1)).toEqual({ type: "pointer", pointer: null });
+  });
+
+  it("shows only valid current-slide pointers to the audience and clears them on navigation or end", async () => {
+    await act(async () => root.render(createElement(AudienceApp, { token })));
+    const marker = () => host.querySelector("[data-presenter-pointer]");
+    const pointer = { slideId: state.slideId, x: 0.25, y: 0.75 };
+    const nextId = deck.slides[1].id;
+    expect(marker()).toBeNull();
+    await send({ type: "pointer", pointer });
+    expect(marker()?.getAttribute("transform")).toMatch(
+      /^translate\(400 675\)/,
+    );
+    const initial = marker()?.outerHTML;
+    await send({ type: "pointer", pointer: { ...pointer, x: Number.NaN } });
+    await send({ type: "pointer", pointer: { ...pointer, x: 1.2 } });
+    await send({ type: "pointer", pointer: { ...pointer, slideId: nextId } });
+    expect(marker()?.outerHTML).toBe(initial);
+    await send({ type: "state", state: { ...state, step: 2 } });
+    expect(marker()?.outerHTML).toBe(initial);
+    await send({ type: "pointer", pointer: null });
+    expect(marker()).toBeNull();
+
+    await send({ type: "pointer", pointer });
+    expect(marker()).not.toBeNull();
+    state = { ...state, slideId: nextId };
+    await send({ type: "state", state });
+    expect(marker()).toBeNull();
+    await send({ type: "pointer", pointer });
+    expect(marker()).toBeNull();
+    await send({ type: "pointer", pointer: { ...pointer, slideId: nextId } });
+    expect(marker()).not.toBeNull();
+    await send({ type: "ended" });
+    expect(marker()).toBeNull();
+  });
+
   it.each([false, true])(
     "ends audience fullscreen once when the browser delivers Escape keydown: %s",
     async (deliversKey) => {
@@ -505,25 +601,38 @@ describe("presenter window", () => {
     expect(actions()).toEqual([{ type: "action", action: "exit" }]);
   });
 
-  it("ignores repeated playback actions after consuming their keys", async () => {
-    await render();
-    for (const value of [
-      "ArrowRight",
-      "ArrowLeft",
-      "Home",
-      "End",
-      "Escape",
-      "-",
-    ])
-      expect((await key(value, { repeat: true })).defaultPrevented).toBe(true);
-    expect(actions()).toEqual([]);
-    expect((await key("ArrowRight")).defaultPrevented).toBe(true);
-    expect(actions()).toEqual([{ type: "action", action: "next" }]);
-    expect((await key("ArrowRight", { repeat: true })).defaultPrevented).toBe(
-      true,
-    );
-    expect(actions()).toEqual([{ type: "action", action: "next" }]);
-  });
+  it.each([
+    ["presenter", PresenterApp],
+    ["audience", AudienceApp],
+  ] as const)(
+    "repeats arrow navigation and preserves other key ownership in the %s window",
+    async (_, Window) => {
+      await act(async () => root.render(createElement(Window, { token })));
+      const video = document.createElement("video");
+      host.append(video);
+      expect(
+        (await key("ArrowRight", { repeat: true }, video)).defaultPrevented,
+      ).toBe(false);
+      for (const value of [" ", "PageDown", "Home", "End", "Escape", "-"])
+        expect((await key(value, { repeat: true })).defaultPrevented).toBe(
+          true,
+        );
+      expect(actions()).toEqual([]);
+      expect((await key("ArrowRight")).defaultPrevented).toBe(true);
+      expect((await key("ArrowRight", { repeat: true })).defaultPrevented).toBe(
+        true,
+      );
+      expect(
+        (await key("ArrowUp", { repeat: true, shiftKey: true }))
+          .defaultPrevented,
+      ).toBe(true);
+      expect(actions()).toEqual([
+        { type: "action", action: "next" },
+        { type: "action", action: "next", skipTransition: true },
+        { type: "action", action: "previous", skipTransition: true },
+      ]);
+    },
+  );
 
   it("keeps Shift+arrow build navigation but rejects other modified playback keys", async () => {
     await render();
@@ -601,6 +710,87 @@ describe("presenter window", () => {
     expect(presenter.closed).toBe(true);
   });
 
+  it("shares pen strokes with the audience and sends backup jump and return commands", async () => {
+    const backup = deck.slides[1];
+    backup.audienceUse = "backup";
+    await render();
+    const screen = document.createElement("div");
+    document.body.append(screen);
+    const screenRoot = createRoot(screen);
+    try {
+      await act(async () =>
+        screenRoot.render(createElement(AudienceApp, { token })),
+      );
+      const presenterChannel = TestBroadcastChannel.instances[1];
+      expect(
+        host
+          .querySelector(
+            ".presenter-previews section:nth-child(2) [data-scene-slide]",
+          )
+          ?.getAttribute("data-scene-slide"),
+      ).toBe(deck.slides[2].id);
+      const pen = host.querySelector<HTMLButtonElement>(
+        ".presentation-pen-toggle",
+      )!;
+      await act(async () => pen.click());
+      const scene = host.querySelector<SVGSVGElement>(
+        ".playback-scene-current svg.slide-scene",
+      )!;
+      scene.getBoundingClientRect = () => new DOMRect(0, 0, 640, 360);
+      for (const [type, clientX, clientY] of [
+        ["pointerdown", 160, 90],
+        ["pointerup", 320, 180],
+      ] as const) {
+        const event = new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          clientX,
+          clientY,
+        });
+        Object.defineProperty(event, "pointerId", { value: 11 });
+        await act(async () => scene.dispatchEvent(event));
+      }
+      const path = (surface: HTMLElement) =>
+        surface.querySelector("[data-ink-stroke] path")?.getAttribute("d");
+      expect(path(host)).toBe("M 400 225 L 800 450");
+      expect(path(screen)).toBe(path(host));
+      await send({ type: "state", state: { ...state, step: 2 } });
+      expect(path(screen)).toBe(path(host));
+
+      const choice = host.querySelector<HTMLSelectElement>(
+        '[aria-label="Jump to backup slide"]',
+      )!;
+      await act(async () => {
+        choice.value = backup.id;
+        choice.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(presenterChannel.sent.at(-1)).toEqual({
+        type: "jump",
+        slideId: backup.id,
+      });
+      await send({
+        type: "state",
+        state: { ...state, slideId: backup.id, resumeSlideId: state.slideId },
+      });
+      expect(path(host)).toBeUndefined();
+      expect(path(screen)).toBeUndefined();
+      expect(
+        screen
+          .querySelector(".playback-scene-current [data-scene-slide]")
+          ?.getAttribute("data-scene-slide"),
+      ).toBe(backup.id);
+      await click("Return to main");
+      expect(presenterChannel.sent.at(-1)).toEqual({
+        type: "jump",
+        slideId: null,
+      });
+    } finally {
+      await act(async () => screenRoot.unmount());
+      screen.remove();
+    }
+  });
+
   it("keeps the previous valid deck when a malformed deck snapshot arrives", async () => {
     await render();
     await send({ type: "deck", deck: { ...deck, slides: [] }, state });
@@ -619,6 +809,7 @@ describe("presenter window", () => {
       { ...state, step: 1.5 },
       { ...state, step: 100 },
       { ...state, startedAt: Number.NaN },
+      { ...state, step: 2, skipTransition: "true" },
     ]) {
       await send({ type: "state", state: bad as unknown as PresenterState });
       expect(
@@ -641,5 +832,14 @@ describe("presenter window", () => {
     expect(host.textContent).not.toContain("Should not replace deck");
     await tick(1000);
     expect(elapsed()).toBe("00:01");
+  });
+
+  it("preserves the transition bypass on repeated navigation snapshots only", () => {
+    expect(validatePresenterState(state, deck)).toEqual(state);
+    expect(
+      validatePresenterState({ ...state, skipTransition: false }, deck),
+    ).toEqual(state);
+    const repeated = { ...state, step: 2, skipTransition: true };
+    expect(validatePresenterState(repeated, deck)).toEqual(repeated);
   });
 });

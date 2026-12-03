@@ -65,6 +65,53 @@ describe("Local LaTeX cached rendering", () => {
     expect(result).toEqual({ svg: vector, width: 120, height: 40 });
   });
 
+  it("scales a saved vector equation after a native round trip without recompiling", async () => {
+    const { deck, equation } = localDeck();
+    equation.renderScale = 1.5;
+    const reopened = await readDeckArchive(await buildDeckArchive(deck));
+    const saved = reopened.slides[0].objects.find(
+      (object): object is EquationObject => object.id === equation.id,
+    )!;
+    const result = await renderObjectEquation(saved, reopened);
+    const svg = new DOMParser().parseFromString(result.svg, "image/svg+xml");
+    expect(svg.documentElement.getAttribute("width")).toBe("180");
+    expect(svg.documentElement.getAttribute("height")).toBe("60");
+    expect(svg.documentElement.getAttribute("viewBox")).toBe("0 0 120 40");
+    expect(svg.querySelector("path")?.getAttribute("id")).toBe("tex-g0");
+    expect(result).toMatchObject({ width: 180, height: 60 });
+    expect(saved.localTex?.render).toEqual(equation.localTex?.render);
+    expect(localTexInputFingerprint(localTexInputs(saved, reopened))).toBe(
+      saved.localTex?.render?.inputFingerprint,
+    );
+  });
+
+  it("scales MathJax geometry and typography metrics with the original glyphs", async () => {
+    const { deck, equation } = localDeck();
+    equation.renderer = "mathjax";
+    equation.latex = "x^2";
+    const originalStyle = { ...equation.style };
+    const intrinsic = await renderObjectEquation(equation, deck);
+    equation.renderScale = 2;
+    const scaled = await renderObjectEquation(equation, deck);
+    expect(scaled.svg).toContain(intrinsic.svg);
+    expect(scaled).toMatchObject({
+      width: intrinsic.width * 2,
+      height: intrinsic.height * 2,
+      baseline: intrinsic.baseline! * 2,
+      xHeight: intrinsic.xHeight! * 2,
+    });
+    expect(equation.style).toEqual(originalStyle);
+  });
+
+  it.each([0, -1, Infinity, NaN, 1001])(
+    "rejects invalid geometry scale %s in native documents",
+    (scale) => {
+      const { deck, equation } = localDeck();
+      equation.renderScale = scale;
+      expect(() => validateDeck(deck)).toThrow("Equation render scale");
+    },
+  );
+
   it("detects every changed compile input while allowing position and MathJax font changes", async () => {
     const changes: Array<(o: EquationObject, deck: Deck) => void> = [
       (o) => {

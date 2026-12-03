@@ -49,8 +49,29 @@ export class LocalTexRenderError extends Error {
   }
 }
 
-/** Loading, viewing and exporting never execute an imported document's TeX source. */
-export async function renderObjectEquation(
+/** Keep the native glyphs and their viewport intact while scaling the result. */
+function scaleRenderedEquation(
+  rendered: RenderedEquation,
+  scale: number,
+): RenderedEquation {
+  if (scale === 1) return rendered;
+  const width = rendered.width * scale;
+  const height = rendered.height * scale;
+  return {
+    ...rendered,
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${rendered.width} ${rendered.height}">${rendered.svg}</svg>`,
+    width,
+    height,
+    ...(rendered.baseline === undefined
+      ? {}
+      : { baseline: rendered.baseline * scale }),
+    ...(rendered.xHeight === undefined
+      ? {}
+      : { xHeight: rendered.xHeight * scale }),
+  };
+}
+
+async function renderIntrinsicEquation(
   object: EquationObject,
   deck: Deck,
 ): Promise<RenderedEquation> {
@@ -88,4 +109,13 @@ export async function renderObjectEquation(
     width: cached.width,
     height: cached.height,
   };
+}
+
+/** Loading, viewing and exporting never execute an imported document's TeX source. */
+export async function renderObjectEquation(
+  object: EquationObject,
+  deck: Deck,
+): Promise<RenderedEquation> {
+  const rendered = await renderIntrinsicEquation(object, deck);
+  return scaleRenderedEquation(rendered, object.renderScale ?? 1);
 }

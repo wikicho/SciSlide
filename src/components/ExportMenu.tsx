@@ -13,6 +13,8 @@ export function ExportMenu({
   onExport,
   includeBuildSteps,
   onBuildStepsChange,
+  handout,
+  onHandoutChange,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -21,6 +23,8 @@ export function ExportMenu({
   onExport: (kind: ExportKind) => void;
   includeBuildSteps?: boolean;
   onBuildStepsChange?: (value: boolean) => void;
+  handout?: boolean;
+  onHandoutChange?: (value: boolean) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -230,7 +234,7 @@ export function ExportMenu({
         >
           <Download size={15} aria-hidden="true" />
           <span>
-            PDF presentation<small>All slides · vector equations</small>
+            PDF presentation<small>{handout ? "Main and handout slides" : "All slides"} · vector equations</small>
           </span>
         </button>
         {onBuildStepsChange && (
@@ -249,6 +253,12 @@ export function ExportMenu({
               <br />
               <small>Reveal pages keep the slide number</small>
             </span>
+          </label>
+        )}
+        {handout !== undefined && onHandoutChange && (
+          <label className="check-field" style={{ padding: "8px 12px", fontSize: 12 }}>
+            <input type="checkbox" aria-label="Export handout pages in PDF" checked={handout} onChange={(event) => onHandoutChange(event.target.checked)} />
+            <span>Export handout pages in PDF</span>
           </label>
         )}
         <button

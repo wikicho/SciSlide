@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SlideScene } from "../src/components/SlideScene";
 import { createDemoDeck, type Deck, type VideoObject } from "../src/lib/model";
 import { renderSlideSvg } from "../src/lib/export";
+import { createLayoutPlaceholder } from "../src/lib/media-placeholders";
+import { nextBuildStep } from "../src/lib/presentation";
 
 // These tests exercise the shared static scene, not the browser-only PDF converter.
 vi.mock("svg2pdf.js", () => ({ svg2pdf: vi.fn() }));
@@ -66,6 +68,43 @@ describe("media and page numbering in shared scenes", () => {
     host.remove();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("shows layout slots in the editor and omits empty slots from playback and export", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      font: "",
+      measureText: (value: string) => ({ width: value.length * 9 }),
+    } as CanvasRenderingContext2D);
+    const deck = mediaDeck();
+    const slide = deck.slides[0];
+    const title = createLayoutPlaceholder(deck, "title");
+    const photo = createLayoutPlaceholder(deck, "photo");
+    photo.build = { step: 3, effect: "appear", durationMs: 250 };
+    slide.objects = [title, photo];
+    await act(async () =>
+      root.render(createElement(SlideScene, { deck, slide })),
+    );
+    expect(host.textContent).toContain("Add a title");
+    expect(host.textContent).toContain("Add a photo");
+    expect(host.querySelector("[stroke-dasharray]")).not.toBeNull();
+    expect(nextBuildStep(slide, 0)).toBeNull();
+    await act(async () =>
+      root.render(createElement(SlideScene, { deck, slide, playback: true })),
+    );
+    expect(host.textContent).not.toMatch(/Add a title|Add a photo/);
+    expect(host.querySelector("[stroke-dasharray]")).toBeNull();
+    const svg = await renderSlideSvg(deck, slide, 0);
+    expect(svg.textContent).not.toMatch(/Add a title|Add a photo/);
+    expect(svg.querySelector("[stroke-dasharray]")).toBeNull();
+
+    if (title.type !== "text") throw new Error("Expected a title text box.");
+    const filled = {
+      ...slide,
+      objects: [{ ...title, text: "Results" }, photo],
+    };
+    expect((await renderSlideSvg(deck, filled, 0)).textContent).toContain(
+      "Results",
+    );
   });
 
   it("shows static media while editing, reveals only at its step, and pauses on leaving", async () => {

@@ -12,6 +12,7 @@ import {
 } from "./inline-math";
 import { wrapText } from "./layout";
 import { shapeGeometry } from "./shape-geometry";
+import { isVisibleInOutput } from "./presentation";
 import {
   exportTextFontFamily,
   effectiveTextFontFamily,
@@ -554,7 +555,7 @@ export async function exportDeckPptx(deck: Deck): Promise<Blob> {
       if (slide.notes) target.addNotes(slide.notes);
       const roundCaps: boolean[] = [];
       const objects = slide.objects.filter(
-        (object) => object.visible && object.opacity > 0,
+        (object) => isVisibleInOutput(object) && object.opacity > 0,
       );
       for (const [objectIndex, object] of objects.entries()) {
         if (object.type === "text") {

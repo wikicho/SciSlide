@@ -1137,12 +1137,6 @@ button .lucide {
   inset: 0;
   background: #000;
 }
-.presentation-view > .slide-scene {
-  width: 100%;
-  height: auto;
-  max-height: 100dvh;
-  aspect-ratio: 16/9;
-}
 .presentation-controls {
   position: absolute;
   bottom: 16px;
@@ -1231,6 +1225,24 @@ button .lucide {
 }
 .presentation-controls .icon-button {
   color: #eaf5ff;
+}
+.backup-slide-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.backup-slide-controls select {
+  max-width: min(230px, 38vw);
+  min-height: 30px;
+  padding: 3px 6px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  color: inherit;
+  background: transparent;
+}
+.backup-slide-controls option {
+  color: #192d3d;
+  background: #fff;
 }
 .presentation-controls button {
   display: flex;
@@ -1347,6 +1359,9 @@ button .lucide {
 
 .canvas-viewport {
   align-items: center;
+}
+.canvas-viewport.poster-viewport {
+  align-items: safe center;
 }
 
 .mobile-slide-nav {

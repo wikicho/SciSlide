@@ -17,6 +17,7 @@ export function captureSlideClipboard(
   slide: Slide,
 ): SlideClipboard {
   const { objects, ...settings } = slide;
+  delete settings.masterSlideId;
   return {
     slide: structuredClone(settings),
     content: captureObjectClipboard(

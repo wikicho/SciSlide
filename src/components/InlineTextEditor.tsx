@@ -8,6 +8,7 @@ import {
 import type { RefObject } from "react";
 import type { Deck, TextObject, TextStyleRange } from "../lib/model";
 import { wrapText } from "../lib/layout";
+import { layoutPlaceholderPrompt } from "../lib/media-placeholders";
 import { needsInlineTextLayout, inlineTextLayoutKey } from "../lib/inline-math";
 import { continueBulletLine } from "../lib/text-formatting";
 import { InlineMathText } from "./InlineMathText";
@@ -275,6 +276,7 @@ export function InlineTextEditor({
           aria-description={`Inline math uses $...$ or \\(...\\). ${shortcutLabel("insertInlineEquation", platform)} to insert or edit an equation. Enter for a new line. ${shortcutLabel("finishTextEditing", platform)} to finish. Escape to cancel.`}
           className={`inline-text-editor${showPreview ? " inline-text-source-editor" : ""}`}
           value={editing.value}
+          placeholder={layoutPlaceholderPrompt(object)}
           maxLength={100_000}
           spellCheck={false}
           style={{

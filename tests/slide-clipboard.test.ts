@@ -25,16 +25,21 @@ describe("slide clipboard", () => {
     source.objects = [frame, decoration];
     source.notes = "Speaker notes";
     source.background = "#123456";
+    source.transition = { effect: "push", durationMs: 300, direction: "up" };
     const before = structuredClone(source);
     const clipboard = captureSlideClipboard(deck, source);
     source.notes = "Edited after copying";
+    source.transition.direction = "down";
     const first = pasteSlideClipboard(deck, source.id, clipboard);
     const second = pasteSlideClipboard(deck, first.id, clipboard);
     expect(first).toMatchObject({
       title: before.title,
       notes: before.notes,
       background: before.background,
+      transition: before.transition,
     });
+    expect(second.transition).toEqual(first.transition);
+    expect(second.transition).not.toBe(first.transition);
     expect(first.objects.map((object) => object.transform)).toEqual(
       before.objects.map((object) => object.transform),
     );

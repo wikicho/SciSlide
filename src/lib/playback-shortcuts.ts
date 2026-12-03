@@ -6,7 +6,7 @@ export type PlaybackShortcutEvent = ShortcutKeyEvent &
 
 export interface PlaybackShortcutMatch {
   action: PresenterAction;
-  /** Recognized repeat events are consumed without advancing or ending playback. */
+  /** Only arrow keys execute on repeated keydown events. */
   execute: boolean;
 }
 
@@ -38,9 +38,8 @@ export function matchPlaybackShortcut(
   )
     return null;
 
-  // Keep the existing Shift+arrow build navigation until separate slide/build
-  // commands are introduced. All other playback bindings are unmodified.
-  if (event.shiftKey && !event.key.startsWith("Arrow")) return null;
+  const arrow = event.key.startsWith("Arrow");
+  if (event.shiftKey && !arrow) return null;
 
   const next =
     ["ArrowRight", "ArrowDown", " ", "PageDown"].includes(event.key) ||
@@ -64,5 +63,5 @@ export function matchPlaybackShortcut(
             ? "exit"
             : null;
 
-  return action ? { action, execute: !event.repeat } : null;
+  return action ? { action, execute: arrow || !event.repeat } : null;
 }

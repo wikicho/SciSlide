@@ -3,8 +3,16 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { desktop } from "../lib/desktop";
 import type { Deck } from "../lib/model";
 import { SlideScene } from "./SlideScene";
-import { maxBuildStep } from "../lib/presentation";
-import type { PresenterAction, PresenterState } from "../lib/presenter";
+import { PlaybackScene } from "./PlaybackScene";
+import { PresentationPenControls, usePresentationPen } from "./PresentationPen";
+import { adjacentMainSlide, maxBuildStep } from "../lib/presentation";
+import { BackupSlideControls } from "./BackupSlideControls";
+import type {
+  PresenterAction,
+  PresenterInk,
+  PresenterPointer,
+  PresenterState,
+} from "../lib/presenter";
 import { usePresentationReceiver } from "./usePresentationReceiver";
 
 const NOTES_ZOOM_KEY = "scislide.presenter-notes-zoom";
@@ -20,8 +28,16 @@ function clock(seconds: number): string {
 }
 
 export function PresenterApp({ token }: { token: string }) {
-  const { deck, state, connected, ended, send } =
-    usePresentationReceiver(token);
+  const {
+    deck,
+    state,
+    connected,
+    ended,
+    send,
+    sendPointer,
+    sendInk,
+    sendJump,
+  } = usePresentationReceiver(token);
   if (ended)
     return (
       <main className="presenter-shell presenter-message">
@@ -46,6 +62,9 @@ export function PresenterApp({ token }: { token: string }) {
       state={state}
       connected={connected}
       onAction={send}
+      onPointerPosition={sendPointer}
+      onInkChange={sendInk}
+      onJumpToSlide={sendJump}
     />
   );
 }
@@ -55,18 +74,29 @@ export function PresenterDisplay({
   state,
   connected = true,
   onAction,
+  onPointerPosition,
+  onInkChange,
+  onJumpToSlide,
 }: {
   deck: Deck;
   state: PresenterState;
   connected?: boolean;
   onAction: (action: PresenterAction) => void;
+  onPointerPosition?: (pointer: PresenterPointer | null) => void;
+  onInkChange?: (ink: PresenterInk) => void;
+  onJumpToSlide?: (id: string | null) => void;
 }) {
   const index = Math.max(
     0,
     deck.slides.findIndex((slide) => slide.id === state.slideId),
   );
   const current = deck.slides[index];
-  const next = deck.slides[index + 1];
+  const next = state.resumeSlideId
+    ? deck.slides.find((item) => item.id === state.resumeSlideId)
+    : adjacentMainSlide(deck.slides, index, 1);
+  const previous =
+    state.resumeSlideId || adjacentMainSlide(deck.slides, index, -1);
+  const pen = usePresentationPen(current.id, connected, onInkChange);
   return (
     <main className="presenter-shell">
       <header>
@@ -78,6 +108,14 @@ export function PresenterDisplay({
         </h1>
         <div className="presenter-tools">
           <PresenterTimer key={state.startedAt} startedAt={state.startedAt} />
+          <PresentationPenControls pen={pen} />
+          {connected && onJumpToSlide && (
+            <BackupSlideControls
+              deck={deck}
+              slide={current}
+              onJump={onJumpToSlide}
+            />
+          )}
           <button onClick={() => onAction("exit")}>End presentation</button>
         </div>
       </header>
@@ -92,13 +130,17 @@ export function PresenterDisplay({
             <h2>
               Current · {index + 1} / {deck.slides.length} · Step {state.step}
             </h2>
-            <SlideScene
+            <PlaybackScene
               deck={deck}
               slide={current}
               slideIndex={index}
-              playback
               playMedia={false}
               presentationStep={state.step}
+              skipTransition={state.skipTransition}
+              onPointerPosition={connected ? onPointerPosition : undefined}
+              ink={pen.ink}
+              penEnabled={pen.enabled}
+              onInkChange={pen.update}
             />
           </section>
           <section>
@@ -107,7 +149,7 @@ export function PresenterDisplay({
               <SlideScene
                 deck={deck}
                 slide={next}
-                slideIndex={index + 1}
+                slideIndex={deck.slides.indexOf(next)}
                 playMedia={false}
               />
             ) : (
@@ -119,7 +161,7 @@ export function PresenterDisplay({
       </div>
       <nav className="presenter-navigation">
         <button
-          disabled={!connected || (!index && !state.step)}
+          disabled={!connected || (!previous && !state.step)}
           onClick={() => onAction("previous")}
         >
           Previous
@@ -127,9 +169,7 @@ export function PresenterDisplay({
         <span>{current.title}</span>
         <button
           disabled={
-            !connected ||
-            (index === deck.slides.length - 1 &&
-              state.step >= maxBuildStep(current))
+            !connected || (!next && state.step >= maxBuildStep(current))
           }
           onClick={() => onAction("next")}
         >

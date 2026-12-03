@@ -1,0 +1,52 @@
+.chart-dialog .figure-editor-preview {
+  position: sticky;
+  top: 0;
+  align-self: start;
+}
+
+.chart-dialog-series-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 17px;
+}
+
+.chart-dialog-series-list > button {
+  justify-self: start;
+}
+
+.chart-dialog-series {
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.chart-dialog-series > legend {
+  padding-inline: 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chart-dialog-series-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 9px 10px;
+}
+
+.chart-dialog-series-fields label input[type="color"] {
+  height: 35px;
+  padding: 3px;
+  cursor: pointer;
+}
+
+.chart-dialog-remove-series {
+  justify-self: end;
+}
+
+@media (max-width: 700px) {
+  .chart-dialog .figure-editor-preview {
+    position: static;
+  }
+}

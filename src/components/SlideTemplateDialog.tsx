@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, FilePlus2, X } from "lucide-react";
+import { ArrowRight, FilePlus2, Pencil, X } from "lucide-react";
 import type { Deck } from "../lib/model";
 import {
   createThemedSlide,
@@ -8,11 +8,13 @@ import {
 } from "../lib/deck-themes";
 import type { DeckSlideLayoutId } from "../lib/deck-themes";
 import { DeferredSlideScene } from "./DeferredSlideScene";
+import { isPosterDeck, posterDimensionsLabel } from "../lib/poster";
 import {
   isUserSlideLayoutCompatible,
   userSlideLayoutPreviewDeck,
 } from "../lib/user-layouts";
 import type { UserSlideLayout } from "../lib/user-layouts";
+import "./SlideTemplateDialog.css";
 
 const layoutCategories = [
   { id: "all", name: "All layouts" },
@@ -26,6 +28,8 @@ export function SlideTemplateDialog({
   onClose,
   userLayouts = [],
   onChooseUserLayout,
+  onEditLayout,
+  onEditUserLayout,
   onManageUserLayouts,
 }: {
   deck: Deck;
@@ -33,6 +37,8 @@ export function SlideTemplateDialog({
   onClose: () => void;
   userLayouts?: UserSlideLayout[];
   onChooseUserLayout?: (id: string) => void;
+  onEditLayout?: (id: DeckSlideLayoutId) => void;
+  onEditUserLayout?: (id: string) => void;
   onManageUserLayouts?: () => void;
 }) {
   const dialog = useRef<HTMLElement>(null);
@@ -53,6 +59,7 @@ export function SlideTemplateDialog({
     (template) => category === "all" || template.category === category,
   );
   const dedicatedTheme = getDeckTheme(deck)?.id === "keynote-white";
+  const poster = isPosterDeck(deck);
   const userPreviews = useMemo(
     () =>
       userLayouts.map((entry) => ({
@@ -108,7 +115,11 @@ export function SlideTemplateDialog({
           <div>
             <div className="template-heading-meta">
               <span className="library-eyebrow">
-                {dedicatedTheme ? "KEYNOTE WHITE LAYOUTS" : "SLIDE LAYOUTS"}
+                {poster
+                  ? "POSTER LAYOUTS"
+                  : dedicatedTheme
+                    ? "KEYNOTE WHITE LAYOUTS"
+                    : "SLIDE LAYOUTS"}
               </span>
               <span className="template-count" aria-live="polite">
                 {visibleLayouts.length +
@@ -116,23 +127,30 @@ export function SlideTemplateDialog({
                 layouts
               </span>
             </div>
-            <h2 id="template-dialog-title">Choose a slide layout.</h2>
+            <h2 id="template-dialog-title">
+              {poster ? "Choose a poster layout." : "Choose a slide layout."}
+            </h2>
             <p id="template-dialog-description">
-              {dedicatedTheme
-                ? "Coordinated white layouts with bold type and media placeholders."
-                : "Scientific and Keynote-inspired starters."}{" "}
+              {poster
+                ? `${posterDimensionsLabel(deck)}. Two or three research columns.`
+                : dedicatedTheme
+                  ? "Coordinated white layouts with bold type and media placeholders."
+                  : "Scientific and Keynote-inspired starters."}{" "}
               All objects are editable.
+              {onEditLayout && " Customize a layout to save your own version."}
             </p>
           </div>
           <button
             className="icon-button"
-            aria-label="Close slide templates"
+            aria-label={
+              poster ? "Close poster templates" : "Close slide templates"
+            }
             onClick={onClose}
           >
             <X size={19} />
           </button>
         </header>
-        {!dedicatedTheme && (
+        {!dedicatedTheme && !poster && (
           <div
             className="template-filters"
             role="group"
@@ -156,79 +174,131 @@ export function SlideTemplateDialog({
         )}
         <div ref={grid} className="template-grid">
           {visibleLayouts.map((template) => (
-            <button
-              key={template.id}
-              className="template-card"
-              aria-label={`Use ${template.name} layout`}
-              onClick={() => onChoose(template.id)}
-            >
-              <span className="template-thumbnail">
-                <DeferredSlideScene deck={deck} slide={template.slide} />
-              </span>
-              <span className="template-card-label">
-                <span>
-                  <strong>{template.name}</strong>
-                  <small>{template.description}</small>
+            <div key={template.id} className="template-card-actions">
+              <button
+                type="button"
+                className="template-card"
+                aria-label={`Use ${template.name} layout`}
+                onClick={() => onChoose(template.id)}
+              >
+                <span
+                  className="template-thumbnail"
+                  style={
+                    poster
+                      ? {
+                          aspectRatio: `${deck.slideSize.width} / ${deck.slideSize.height}`,
+                        }
+                      : undefined
+                  }
+                >
+                  <DeferredSlideScene deck={deck} slide={template.slide} />
                 </span>
-                <ArrowRight size={16} />
-              </span>
-            </button>
+                <span className="template-card-label">
+                  <span>
+                    <strong>{template.name}</strong>
+                    <small>{template.description}</small>
+                  </span>
+                  <ArrowRight size={16} />
+                </span>
+              </button>
+              {onEditLayout && (
+                <button
+                  type="button"
+                  className="template-edit-action"
+                  aria-label={`Customize ${template.name} layout`}
+                  onClick={() => onEditLayout(template.id)}
+                >
+                  <Pencil size={13} aria-hidden="true" /> Customize
+                </button>
+              )}
+            </div>
           ))}
           {userLayouts.length > 0 && category === "all" && (
             <>
               <h3 style={{ gridColumn: "1 / -1", margin: 0 }}>Your layouts</h3>
               {userPreviews.map(({ entry, preview, compatible }) => {
                 return (
-                  <button
-                    key={entry.id}
-                    className="template-card"
-                    disabled={!compatible || !onChooseUserLayout}
-                    aria-label={`Use ${entry.name} user layout`}
-                    title={
-                      compatible
-                        ? "Insert an independent editable copy"
-                        : "This layout requires a document with matching page dimensions"
-                    }
-                    onClick={() => onChooseUserLayout?.(entry.id)}
-                  >
-                    <span
-                      className="template-thumbnail"
-                      style={{
-                        aspectRatio: `${entry.slideSize.width}/${entry.slideSize.height}`,
-                      }}
+                  <div key={entry.id} className="template-card-actions">
+                    <button
+                      type="button"
+                      className="template-card"
+                      disabled={!compatible || !onChooseUserLayout}
+                      aria-label={`Use ${entry.name} user layout`}
+                      title={
+                        compatible
+                          ? "Insert an independent editable copy"
+                          : "This layout requires a document with matching page dimensions"
+                      }
+                      onClick={() => onChooseUserLayout?.(entry.id)}
                     >
-                      <DeferredSlideScene
-                        deck={preview}
-                        slide={preview.slides[0]}
-                      />
-                    </span>
-                    <span className="template-card-label">
-                      <span>
-                        <strong>{entry.name}</strong>
-                        <small>
-                          {compatible
-                            ? "Saved user layout"
-                            : `${entry.slideSize.width} × ${entry.slideSize.height} · different page size`}
-                        </small>
+                      <span
+                        className="template-thumbnail"
+                        style={{
+                          aspectRatio: `${entry.slideSize.width}/${entry.slideSize.height}`,
+                        }}
+                      >
+                        <DeferredSlideScene
+                          deck={preview}
+                          slide={preview.slides[0]}
+                        />
                       </span>
-                      <ArrowRight size={16} />
-                    </span>
-                  </button>
+                      <span className="template-card-label">
+                        <span>
+                          <strong>{entry.name}</strong>
+                          <small>
+                            {compatible
+                              ? "Saved user layout"
+                              : `${entry.slideSize.width} × ${entry.slideSize.height} · different page size`}
+                          </small>
+                        </span>
+                        <ArrowRight size={16} />
+                      </span>
+                    </button>
+                    {onEditUserLayout && (
+                      <button
+                        type="button"
+                        className="template-edit-action"
+                        disabled={!compatible}
+                        aria-label={`Edit ${entry.name} user layout`}
+                        onClick={() => onEditUserLayout(entry.id)}
+                      >
+                        <Pencil size={13} aria-hidden="true" /> Edit layout
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </>
           )}
         </div>
-        <footer>
-          <span>Inserted after the current slide.</span>
-          {onManageUserLayouts && (
-            <button className="button light" onClick={onManageUserLayouts}>
-              Manage user layouts
+        <footer className="template-footer">
+          <span>
+            {poster
+              ? "Inserted after the current poster."
+              : "Inserted after the current slide."}
+          </span>
+          <div className="template-footer-actions">
+            {onManageUserLayouts && (
+              <button className="button light" onClick={onManageUserLayouts}>
+                Manage user layouts
+              </button>
+            )}
+            {onEditLayout && (
+              <button
+                type="button"
+                className="button light"
+                aria-label={
+                  poster ? "Customize blank poster" : "Customize blank slide"
+                }
+                onClick={() => onEditLayout("blank")}
+              >
+                <Pencil size={13} aria-hidden="true" /> Customize blank
+              </button>
+            )}
+            <button className="button light" onClick={() => onChoose("blank")}>
+              <FilePlus2 size={15} /> {poster ? "Blank poster" : "Blank slide"}
             </button>
-          )}
-          <button className="button light" onClick={() => onChoose("blank")}>
-            <FilePlus2 size={15} /> Blank slide
-          </button>
+          </div>
         </footer>
       </section>
     </div>

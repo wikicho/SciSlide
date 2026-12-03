@@ -389,6 +389,146 @@ describe("authoring layout controls in the editor", () => {
     ).toBe("Source notes");
   });
 
+  it("customizes a template with fillable placeholders, then edits and reuses the saved layout", async () => {
+    await start();
+    await click("Choose slide layout");
+    await click("Customize blank slide");
+    await click("Insert");
+    await click("Title placeholder");
+    await click("Insert");
+    await click("Photo placeholder");
+    await click("Save layout");
+    await input("Layout name", "Figure and title");
+    await click("Save as new layout");
+    const [entry] = (await layouts.listUserSlideLayouts()).entries;
+    expect(entry.snapshot.content.objects).toMatchObject([
+      { type: "text", text: "", metadata: { layoutPlaceholder: "title" } },
+      { type: "shape", metadata: { mediaPlaceholder: "photo" } },
+    ]);
+    await click("Close user layouts");
+
+    await choose(entry.name);
+    const previous = await persist();
+    const activeSlide = () =>
+      host.querySelector<HTMLElement>('.slide-card[aria-current="true"]')
+        ?.dataset.slideId;
+    const applied = previous.slides.find(({ id }) => id === activeSlide())!;
+    const photo = applied.objects[1];
+    expect(photo.id).not.toBe(entry.snapshot.content.objects[1].id);
+    const titlePrompt = [...host.querySelectorAll(".slide-paper svg text")].find(
+      (element) => element.textContent === "Add a title",
+    );
+    expect(titlePrompt).toBeDefined();
+    await act(async () => {
+      titlePrompt!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    await input("Edit text on slide", "Measured result");
+    await click("View");
+    await click("Toggle objects and layers");
+    await click("Select Photo placeholder");
+    await click("Figure");
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#247a72"/></svg>';
+    const file = new File([svg], "result.svg", { type: "image/svg+xml" });
+    Object.defineProperty(file, "arrayBuffer", {
+      value: async () => new TextEncoder().encode(svg).buffer,
+    });
+    const picker = host.querySelector<HTMLInputElement>(
+      '[aria-label="Insert figure file"]',
+    )!;
+    await act(async () => {
+      Object.defineProperty(picker, "files", { value: [file] });
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const filled = (await persist()).slides.find(({ id }) => id === applied.id);
+    expect(filled?.objects[0]).toMatchObject({
+      type: "text",
+      text: "Measured result",
+    });
+    expect(filled?.objects[1]).toMatchObject({
+      type: "figure",
+      transform: photo.transform,
+    });
+
+    await click("Choose slide layout");
+    await click(`Edit ${entry.name} user layout`);
+    await click("Insert");
+    await click("Video placeholder");
+    await click("Save layout");
+    await click(`Update ${entry.name}`);
+    const [updated] = (await layouts.listUserSlideLayouts()).entries;
+    expect(updated.id).toBe(entry.id);
+    expect(updated.snapshot.content.objects).toMatchObject([
+      { type: "text", text: "", metadata: { layoutPlaceholder: "title" } },
+      { type: "shape", metadata: { mediaPlaceholder: "photo" } },
+      { type: "shape", metadata: { mediaPlaceholder: "video" } },
+    ]);
+    await click("Close user layouts");
+    await choose(entry.name);
+    const result = await persist();
+    const reused = result.slides.find(({ id }) => id === activeSlide());
+    expect(reused?.objects).toMatchObject([
+      { type: "text", text: "" },
+      { type: "shape", metadata: { mediaPlaceholder: "photo" } },
+      { type: "shape", metadata: { mediaPlaceholder: "video" } },
+    ]);
+    expect(result.slides.find(({ id }) => id === applied.id)).toEqual(filled);
+    expect(result.slides[0]).toEqual(deck.slides[0]);
+  });
+
+  it("links a master from Document and undoes source changes together with the linked slides", async () => {
+    const [master, follower] = deck.slides;
+    const title = master.objects.find((object) => object.type === "text")!;
+    title.name = "Title placeholder";
+    title.metadata.layoutPlaceholder = "title";
+    for (const object of master.objects) delete object.groupId;
+    follower.objects = [
+      {
+        ...structuredClone(title),
+        id: "closing-title",
+        text: "Independent conclusion",
+        transform: { ...title.transform, x: 50 },
+      },
+    ];
+    await start();
+    await click("Slide 2: Closing");
+    await click("Document");
+    await input("Linked master", master.id);
+    const linked = await persist();
+    expect(linked.slides[1]).toMatchObject({
+      masterSlideId: master.id,
+      notes: follower.notes,
+      objects: [
+        { name: master.objects[0].name, locked: true },
+        {
+          id: "closing-title",
+          text: "Independent conclusion",
+          transform: title.transform,
+        },
+      ],
+    });
+
+    await click("Slide 1: Layout source");
+    await input("Slide background", "#314159");
+    const updated = await persist();
+    expect(updated.slides.map((slide) => slide.background)).toEqual([
+      "#314159",
+      "#314159",
+    ]);
+    await click("Undo");
+    expect(await persist()).toEqual(linked);
+    await click("Redo");
+    expect(await persist()).toEqual(updated);
+    await click("Delete slide");
+    const independent = await persist();
+    expect(independent.slides).toHaveLength(1);
+    expect(independent.slides[0]).not.toHaveProperty("masterSlideId");
+    expect(independent.slides[0].objects[0]).toMatchObject({ locked: false });
+    expect(independent.slides[0].background).toBe("#314159");
+    await click("Undo");
+    expect(await persist()).toEqual(updated);
+  });
+
   it("cancels without saving and keeps the current slide available after a storage error", async () => {
     await start();
     await manage();
@@ -519,6 +659,20 @@ describe("authoring layout controls in the editor", () => {
     expect(hideFirst.disabled).toBe(false);
     expect(hideFirst.checked).toBe(true);
     expect(host.querySelector(".slide-paper .slide-page-number")).toBeNull();
+  });
+
+  it("exports Main and Handout slides in order without editing the source presentation", async () => {
+    deck.slides[1].audienceUse = "backup";
+    deck.slides.push({ ...createBlankSlide(), id: "handout-notes", audienceUse: "handout" });
+    await start();
+    const before = await persist();
+    await click("Export");
+    const checkbox = host.querySelector<HTMLInputElement>('[aria-label="Export handout pages in PDF"]')!;
+    await act(async () => checkbox.click());
+    await click("Export PDF");
+    expect(exportDeckPdf).toHaveBeenCalledWith({ ...before, slides: [before.slides[0], before.slides[2]] });
+    expect(await persist()).toEqual(before);
+    expect(control("Undo").matches(":disabled")).toBe(true);
   });
 
   it("passes the PDF animation-step preference to export without changing the deck or Undo history", async () => {

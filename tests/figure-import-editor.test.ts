@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { webcrypto } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -6,7 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App";
 import { createBlankSlide, createDemoDeck } from "../src/lib/model";
 import type { Asset, Deck, FigureObject } from "../src/lib/model";
-import { importFigure, loadRecovery } from "../src/lib/persistence";
+import {
+  buildDeckArchive,
+  importFigure,
+  loadRecovery,
+  readDeckArchive,
+} from "../src/lib/persistence";
 import {
   loadWorkspaceRecovery,
   saveWorkspaceRecovery,
@@ -171,6 +177,23 @@ describe("PDF and SVG figure import in the editor", () => {
     await act(async () => button(label).click());
   }
 
+  async function setField(
+    field: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
+    value: string,
+  ) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        Object.getPrototypeOf(field),
+        "value",
+      )?.set?.call(field, value);
+      field.dispatchEvent(
+        new Event(field instanceof HTMLSelectElement ? "change" : "input", {
+          bubbles: true,
+        }),
+      );
+    });
+  }
+
   async function persist() {
     await act(async () => vi.advanceTimersByTimeAsync(710));
     if (!saved) throw new Error("Expected a workspace snapshot");
@@ -182,6 +205,32 @@ describe("PDF and SVG figure import in the editor", () => {
     await act(async () => root.render(createElement(App)));
     await click(deck ? "Resume previous work" : "Explore demo");
     return persist();
+  }
+
+  async function renderBlankDeck() {
+    await render({
+      ...createDemoDeck(),
+      slides: [createBlankSlide()],
+      assets: [],
+      pageNumbers: undefined,
+    });
+  }
+
+  async function reopen(deck: Deck) {
+    vi.stubGlobal("crypto", webcrypto);
+    const reopened = await readDeckArchive(await buildDeckArchive(deck));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render(reopened);
+    return reopened;
+  }
+
+  async function insertFigureType(label: string) {
+    const insert = host.querySelector<HTMLElement>(
+      '[aria-label="Insert menu"]',
+    )!;
+    await act(async () => insert.click());
+    await click(label);
   }
 
   function picker(replace = false) {
@@ -366,5 +415,119 @@ describe("PDF and SVG figure import in the editor", () => {
     ).toBeTruthy();
     await click("Undo · Ctrl+Z");
     expect(await persist()).toEqual(before);
+  });
+
+  it("inserts a scientific chart, reopens its editable source, and applies one undoable data change", async () => {
+    await renderBlankDeck();
+    await insertFigureType("Chart");
+
+    const sourceField = () =>
+      host.querySelector<HTMLTextAreaElement>(".chart-dialog textarea");
+    const firstData = "x,y\n0,5\n1,7\n2,6";
+    await setField(sourceField()!, firstData);
+    const kind = [...host.querySelectorAll(".chart-dialog label")]
+      .find((label) => label.firstChild?.textContent?.trim() === "Chart type")
+      ?.querySelector("select");
+    await setField(kind!, "line");
+    await click("Insert chart");
+    await settle(() => !sourceField());
+    const inserted = await persist();
+    const [chart] = inserted.slides[0].objects;
+    expect(chart).toMatchObject({
+      type: "figure",
+      metadata: { scientificChart: { source: firstData, kind: "line" } },
+    });
+    const [asset] = inserted.assets;
+    expect(asset.mime).toBe("image/svg+xml");
+    expect(host.querySelector(".slide-paper image")?.getAttribute("href")).toBe(
+      asset.dataUrl,
+    );
+    await setField(
+      host.querySelector<HTMLInputElement>('[aria-label="Crop width (%)"]')!,
+      "80",
+    );
+    await click("Apply crop");
+    const cropped = await persist();
+    const reopened = await reopen(cropped);
+    const [beforeEdit] = reopened.slides[0].objects;
+    expect(beforeEdit).toMatchObject({ crop: { width: 0.8 } });
+
+    await click("Layers");
+    await click(`Select ${chart.name}`);
+    await click("Style");
+    await click("Edit chart data");
+    expect(sourceField()?.value).toBe(firstData);
+    const revisedData = "x,y\n0,5\n1,12\n2,6";
+    await setField(sourceField()!, revisedData);
+    await click("Apply chart changes");
+    await settle(() => !sourceField());
+    const edited = await persist();
+    expect(edited.slides[0].objects).toMatchObject([
+      {
+        id: beforeEdit.id,
+        transform: beforeEdit.transform,
+        crop: { width: 0.8 },
+        metadata: { scientificChart: { source: revisedData, kind: "line" } },
+      },
+    ]);
+    expect(edited.assets).toHaveLength(1);
+    expect(edited.assets[0].dataUrl).not.toBe(reopened.assets[0].dataUrl);
+    await click("Undo · Ctrl+Z");
+    expect(await persist()).toEqual(reopened);
+  });
+
+  it("inserts and re-edits a labeled diagram while preserving its vector figure frame", async () => {
+    await renderBlankDeck();
+    await insertFigureType("Diagram");
+    const kind = [...host.querySelectorAll('[role="dialog"] label')]
+      .find((label) => label.firstChild?.textContent?.trim() === "Diagram type")
+      ?.querySelector("select");
+    const nodeLabel = (number: number) =>
+      host.querySelector<HTMLInputElement>(
+        `[aria-label="Node ${number} label"]`,
+      );
+    await setField(kind!, "cycle");
+    const labels = ["Measure", "Check", "Repeat"];
+    await setField(nodeLabel(1)!, labels[0]);
+    await setField(nodeLabel(2)!, labels[1]);
+    await setField(nodeLabel(3)!, labels[2]);
+    await click("Insert diagram");
+    await settle(() => !nodeLabel(1));
+    const inserted = await persist();
+    const [diagram] = inserted.slides[0].objects;
+    expect(diagram).toMatchObject({
+      type: "figure",
+      metadata: { diagram: { kind: "cycle", labels } },
+    });
+    const [asset] = inserted.assets;
+    expect(asset.mime).toBe("image/svg+xml");
+    expect(host.querySelector(".slide-paper image")?.getAttribute("href")).toBe(
+      asset.dataUrl,
+    );
+    expect(atob(asset.dataUrl.split(",")[1])).toContain("Measure");
+
+    const reopened = await reopen(inserted);
+    await click("Layers");
+    await click(`Select ${diagram.name}`);
+    await click("Style");
+    await click("Edit diagram");
+    expect(nodeLabel(2)?.value).toBe("Check");
+    await setField(nodeLabel(2)!, "Adjust");
+    await click("Apply diagram changes");
+    await settle(() => !nodeLabel(1));
+    const edited = await persist();
+    expect(edited.slides[0].objects).toMatchObject([
+      {
+        id: diagram.id,
+        transform: diagram.transform,
+        metadata: {
+          diagram: { kind: "cycle", labels: ["Measure", "Adjust", "Repeat"] },
+        },
+      },
+    ]);
+    expect(edited.assets).toHaveLength(1);
+    expect(atob(edited.assets[0].dataUrl.split(",")[1])).toContain("Adjust");
+    await click("Undo · Ctrl+Z");
+    expect(await persist()).toEqual(reopened);
   });
 });

@@ -35,6 +35,16 @@ async function archiveBlob(zip: JSZip): Promise<Blob> {
 describe("portable native files", () => {
   it("packages figure bytes, source, checksums, and exact rendering profiles", async () => {
     const deck = createDemoDeck();
+    deck.slides[0].transition = {
+      effect: "push",
+      direction: "down",
+      durationMs: 2_000,
+    };
+    deck.slides[1].transition = {
+      effect: "fade",
+      direction: "left",
+      durationMs: 100,
+    };
     const equation = deck.slides[0].objects.find((o) => o.type === "equation")!;
     if (equation.type === "equation")
       equation.latex = String.raw`\usepackage{amsmath,amsfonts,amssymb}\mathbb{R}+\mathfrak{g}`;
@@ -72,6 +82,7 @@ describe("portable native files", () => {
     );
     const loaded = await readDeckArchive(archive);
     expect(loaded.slides).toEqual(deck.slides);
+    expect(loaded.slides[2]).not.toHaveProperty("transition");
     expect(loaded.theme).toEqual(deck.theme);
     expect(loaded.assets[0].id).toBe(deck.assets[0].id);
     expect(loaded.assets[0].dataUrl).toMatch(/^data:image\/svg\+xml;base64,/);

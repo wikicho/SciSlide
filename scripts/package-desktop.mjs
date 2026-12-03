@@ -25,6 +25,31 @@ const projectRoot = fileURLToPath(new URL("../", import.meta.url));
 const platforms = new Set(["darwin", "linux", "win32"]);
 const architectures = new Set(["arm64", "x64"]);
 
+// Packager shares appVersion between Info.plist and the app manifest.
+// Use Apple's numeric format only in the bundle metadata.
+async function normalizeMacBundleVersions(buildPath, version) {
+  const nativeVersion = version.split("-")[0].split(".").slice(0, 3).join(".");
+  const contents = path.join(buildPath, "SciSlide.app", "Contents");
+  const frameworks = path.join(contents, "Frameworks");
+  const helpers = (await readdir(frameworks, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory() && entry.name.endsWith(".app"))
+    .map((entry) => path.join(frameworks, entry.name, "Contents"));
+  for (const directory of [contents, ...helpers]) {
+    const filename = path.join(directory, "Info.plist");
+    const plist = await readFile(filename, "utf8");
+    let normalized = plist;
+    for (const key of ["CFBundleShortVersionString", "CFBundleVersion"]) {
+      const entry = new RegExp(`(<key>${key}</key>\\s*<string>)([^<]+)(</string>)`);
+      if (entry.exec(plist)?.[2] !== version)
+        throw new Error(`Unexpected ${key} in ${filename}`);
+      normalized = normalized.replace(entry, (_match, open, _version, close) =>
+        `${open}${nativeVersion}${close}`,
+      );
+    }
+    await writeFile(filename, normalized);
+  }
+}
+
 const unixResolveLauncher = `scislide_launcher=$0
 case "$scislide_launcher" in
   */*) ;;
@@ -541,6 +566,13 @@ export async function packageDesktop(options = {}, dependencies = {}) {
       appCategoryType: "public.app-category.productivity",
       ...(target.platform === "darwin"
         ? {
+            ...(pkg.version.includes("-")
+              ? {
+                  afterComplete: [
+                    ({ buildPath }) => normalizeMacBundleVersions(buildPath, pkg.version),
+                  ],
+                }
+              : {}),
             extendInfo: {
               CFBundleDocumentTypes: [
                 {

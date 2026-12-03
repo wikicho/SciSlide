@@ -7,8 +7,11 @@ import {
   KEYNOTE_WHITE_LAYOUTS,
 } from "./keynote-white-layouts";
 import type { KeynoteWhiteLayoutId } from "./keynote-white-layouts";
+import { createPosterSlide, isPosterDeck, POSTER_LAYOUTS } from "./poster";
+import type { PosterLayoutId } from "./poster";
 
-export type DeckSlideLayoutId = SlideTemplateId | KeynoteWhiteLayoutId;
+export type DeckSlideLayoutId =
+  SlideTemplateId | KeynoteWhiteLayoutId | PosterLayoutId;
 
 export interface DeckSlideLayout {
   id: DeckSlideLayoutId;
@@ -281,12 +284,20 @@ export function getDeckThemeId(deck: Deck): DeckThemeId | undefined {
 /** A theme can offer its own coordinated masters while older decks retain the
  * complete original layout catalog. Blank slides are available in either. */
 export function getDeckLayouts(deck: Deck): readonly DeckSlideLayout[] {
+  if (isPosterDeck(deck)) return [SLIDE_TEMPLATES[0], ...POSTER_LAYOUTS];
   return getDeckThemeId(deck) === "keynote-white"
     ? [SLIDE_TEMPLATES[0], ...KEYNOTE_WHITE_LAYOUTS]
     : SLIDE_TEMPLATES;
 }
 
 export function createThemedSlide(id: DeckSlideLayoutId, deck: Deck): Slide {
+  if (id === "poster-two-column" || id === "poster-three-column")
+    return createPosterSlide(id, deck);
+  if (id === "blank" && isPosterDeck(deck)) {
+    const slide = createTemplateSlide("blank", deck.theme);
+    slide.title = "Untitled poster";
+    return slide;
+  }
   const keynoteLayout = KEYNOTE_WHITE_LAYOUTS.find(
     (layout) => layout.id === id,
   );

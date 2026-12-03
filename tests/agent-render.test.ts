@@ -26,6 +26,7 @@ import {
   buildDeckArchive,
   readDeckArchive,
 } from "../src/lib/persistence";
+import { renderChartSvg } from "../src/lib/scientific-chart";
 
 // Use the genuine ESM converter rather than the package's browser-global UMD entry.
 vi.mock("svg2pdf.js", () => import("svg2pdf.js/dist/svg2pdf.es.js"));
@@ -351,6 +352,66 @@ describe("genuine Node-only scientific exports", () => {
       ),
     ).toBe(true);
     expect(source).not.toContain("/Subtype /Image");
+  });
+
+  it("exports a generated scientific chart with vector geometry and real axis text", async () => {
+    const chart = {
+      kind: "line",
+      source: "time,signal,error\n1,4,0.3\n2,7,0.7\n4,10,0.8",
+      xColumn: 0,
+      yColumn: 1,
+      errorColumn: 2,
+      xLabel: "Time (s)",
+      yLabel: "측정 신호 (V)",
+      xScale: "log",
+      yScale: "linear",
+    } as const;
+    const asset = await importFigure(
+      new File([renderChartSvg(chart)], "line-chart.svg", {
+        type: "image/svg+xml",
+      }),
+    );
+    const deck = deckWith("");
+    deck.assets = [asset];
+    deck.slides[0].objects = [
+      {
+        id: "scientific-chart",
+        type: "figure",
+        name: "Line chart",
+        assetId: asset.id,
+        alt: "Scientific results",
+        transform: { x: 100, y: 100, width: 800, height: 480, rotation: 0 },
+        opacity: 1,
+        visible: true,
+        locked: false,
+        metadata: { scientificChart: chart },
+      },
+    ];
+    const rendered = svg(await renderAgentSvg(deck, 0, options));
+    const figure = rendered.querySelector("[data-figure-viewport]")!;
+    expect(figure.querySelector("image")).toBeNull();
+    const labels = [...figure.querySelectorAll("text")];
+    expect(labels.map((label) => label.textContent)).toEqual(
+      expect.arrayContaining([chart.xLabel, chart.yLabel]),
+    );
+    expect(
+      labels
+        .find((label) => label.textContent === chart.yLabel)
+        ?.getAttribute("font-family"),
+    ).toBe("Nanum Gothic");
+    const bytes = await renderAgentPdf(deck, options);
+    const pdf = Buffer.from(bytes).toString("latin1");
+    expect(pdf).not.toContain("/Subtype /Image");
+    expect(pdf).toContain("/FontFile2");
+    expect(pdf).toContain("/ToUnicode");
+    const streams = pdfStreams(bytes);
+    const page = streams.find((stream) => /\bBT\b/.test(stream));
+    expect(page).toMatch(/<[\da-f]+> Tj/i);
+    expect(page).toMatch(/\n[\d.\- ]+ l\n/);
+    const firstKoreanGlyph = chart.yLabel.charCodeAt(0).toString(16);
+    expect(
+      streams.some((stream) => stream.toLowerCase().includes(firstKoreanGlyph)),
+    ).toBe(true);
   });
 
   it("round-trips an imported TrueType SVG through the real PDF converter with its figure font embedded", async () => {

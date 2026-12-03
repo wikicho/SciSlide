@@ -13,6 +13,11 @@ import {
   type Asset,
   type FigureObject,
 } from "../src/lib/model";
+import {
+  CHART_HEIGHT,
+  CHART_WIDTH,
+  renderChartSvg,
+} from "../src/lib/scientific-chart";
 
 vi.mock("svg2pdf.js", () => import("svg2pdf.js/dist/svg2pdf.es.js"));
 
@@ -370,5 +375,92 @@ describe("figure crop tools and consistent scenes", () => {
     expect(graphics).toMatch(/\n[\d.\- ]+ l\n/);
     expect(graphics).toMatch(/\nf\n/);
     expect(graphics).toContain("/GS1 gs");
+  });
+
+  it("preserves mixed chart series and legend as SVG and real PDF vectors", async ({
+    onTestFinished,
+  }) => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      font: "",
+      measureText: (text: string) => ({ width: text.length * 8 }),
+    } as CanvasRenderingContext2D);
+    const bbox = Object.getOwnPropertyDescriptor(
+      SVGElement.prototype,
+      "getBBox",
+    );
+    Object.defineProperty(SVGElement.prototype, "getBBox", {
+      configurable: true,
+      value(this: SVGElement) {
+        const size = Number.parseFloat(this.getAttribute("font-size") ?? "16");
+        return {
+          x: 0,
+          y: -size * 0.8,
+          width: (this.textContent?.length ?? 0) * size * 0.5,
+          height: size,
+        };
+      },
+    });
+    onTestFinished(() => {
+      if (bbox) Object.defineProperty(SVGElement.prototype, "getBBox", bbox);
+      else Reflect.deleteProperty(SVGElement.prototype, "getBBox");
+    });
+    const { deck, asset, figure } = croppedDeck();
+    const sourceSvg = renderChartSvg({
+      kind: "scatter",
+      source: "Time,Observed,Error,Model\n0,3,0.2,3.2\n1,4,0.4,4.3",
+      xColumn: 0,
+      yColumn: 1,
+      errorColumn: 2,
+      xLabel: "Time",
+      yLabel: "Value",
+      xScale: "linear",
+      yScale: "linear",
+      series: [
+        {
+          name: "Measured",
+          color: "#174567",
+          kind: "scatter",
+          yColumn: 1,
+          errorColumn: 2,
+        },
+        {
+          name: "Best fit",
+          color: "#a43515",
+          kind: "line",
+          yColumn: 3,
+          errorColumn: null,
+        },
+      ],
+    });
+    Object.assign(asset, {
+      width: CHART_WIDTH,
+      height: CHART_HEIGHT,
+      dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sourceSvg)}`,
+    });
+    delete figure.crop;
+    const exported = await renderSlideSvg(deck, deck.slides[0], 0);
+    expect(
+      exported.querySelector('path[stroke="#a43515"][stroke-linejoin="round"]'),
+    ).not.toBeNull();
+    expect(exported.querySelector('circle[fill="#174567"]')).not.toBeNull();
+    expect(exported.textContent).toContain("Best fit");
+    expect(exported.querySelector("image")).toBeNull();
+
+    const pdf = (await pdfBytes(await exportDeckPdf(deck))).toString("latin1");
+    expect(pdf).toMatch(/^%PDF-/);
+    expect(pdf).not.toContain("/Subtype /Image");
+    const graphics = [...pdf.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)]
+      .map((match) => {
+        try {
+          return inflateSync(Buffer.from(match[1], "latin1")).toString(
+            "latin1",
+          );
+        } catch {
+          return match[1];
+        }
+      })
+      .find((stream) => /\nBT\n/.test(stream));
+    expect(graphics).toMatch(/\n[\d.\- ]+ l\n/);
+    expect(graphics).toMatch(/\n[\d.\- ]+ c\n/);
   });
 });

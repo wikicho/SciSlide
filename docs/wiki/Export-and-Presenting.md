@@ -60,6 +60,10 @@ Choose **Present** to show the current slide. Windows/Linux also offer **F5** fr
 
 Advance with the navigation controls, right arrow or Space. SciSlide reveals the next populated click step before changing slides. Unused step numbers do not add clicks. Backward navigation returns through earlier build states; returning to the previous slide shows its final state. **Escape** exits.
 
+Set the incoming slide's **Format → Document → Slide transition** to **Fade**, **Push**, or **Object motion**. Each offers a 100–2000 ms duration. Push also offers four directions. Object motion animates matching objects between slides. Duplicate a slide to link its objects, or set the same **Motion link** on separate objects in **Format → Arrange**. Holding an arrow key advances immediately. SciSlide follows the system's reduced-motion preference.
+
+Use **Format → Document → Slide use** to assign **Main**, **Backup**, or **Handout only**. Sequential navigation follows the main slides. Open a backup slide from the playback controls, then choose **Return to main** to resume the original reveal step. Select **Export handout pages in PDF** to include main and handout-only slides in document order.
+
 An object's **APPEARANCE STEPS** setting supports:
 
 - **Step 0:** visible when the slide opens.
@@ -73,6 +77,10 @@ Editor and thumbnail views always show the complete layout. A timeline, exit eff
 Set your displays to **Extend**, open SciSlide on the presenter’s monitor and choose **Present**. The desktop app opens the slides fullscreen on the other display. The presenter sees the current build, next slide, and speaker notes. The notes fill the right column in a wide window and sit below the previews in a narrow window. Scroll inside the notes to read longer scripts. The timer in the upper right shows elapsed and remaining time. Open it to set **Target minutes**, pause, resume, or reset. With the timer controls focused, **Escape** closes them.
 
 In a supported browser, allow window management and pop-ups. Double-click the audience slide to enter fullscreen. With a single display, **Present** plays the slideshow in the editor window. **Presenter display** can also open a separate notes window for manual placement. Videos play on the audience display. **End presentation** closes the separate window.
+
+Move the cursor over the current slide in Presenter display to point to the same spot on the audience slide. The cursor stays aligned when the preview and audience slide are different sizes. The pointer disappears when you leave the current slide preview or advance to another slide.
+
+Use **Pen** to draw on the current slide during playback. The audience sees the marks through reveal steps. Use **Clear drawing** to erase the marks, or change slides.
 
 ## Video playback
 

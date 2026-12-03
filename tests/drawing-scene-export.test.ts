@@ -8,6 +8,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SlideScene } from "../src/components/SlideScene";
 import { exportDeckPdf, renderSlideSvg } from "../src/lib/export";
+import {
+  localTexInputFingerprint,
+  localTexInputs,
+} from "../src/lib/equation-renderer";
 import { createDemoDeck, type Deck, type ShapeObject } from "../src/lib/model";
 import { lineEndpoints, shapeGeometry } from "../src/lib/shape-geometry";
 import { createTemplateSlide } from "../src/lib/slide-templates";
@@ -220,6 +224,57 @@ describe("vector drawing scenes and export", () => {
     }
   });
 
+  it("draws a single group outline with zoom-sized controls only while editing", async () => {
+    const groupId = "group-1";
+    const objects = [
+      shape({ id: "first", shape: "rect", groupId }),
+      shape({ id: "second", shape: "ellipse", groupId }),
+    ];
+    const deck = drawingDeck(objects);
+    const props = {
+      deck,
+      slide: deck.slides[0],
+      selected: objects.map((object) => object.id),
+      guideScale: 0.5,
+      groupHandles: {
+        bounds: { x: 110, y: 10, width: 300, height: 120 },
+        canResize: true,
+        onResize: vi.fn(),
+        onRotate: vi.fn(),
+      },
+    };
+    await act(async () => root.render(createElement(SlideScene, props)));
+    const outline = host.querySelector("[data-group-selection] > rect")!;
+    const resize = host.querySelector('[aria-label="Resize group"]')!;
+    const rotate = host.querySelector('[aria-label="Rotate group"]')!;
+    expect(outline.getAttribute("width")).toBe("300");
+    expect(outline.getAttribute("vector-effect")).toBe("non-scaling-stroke");
+    expect(resize.getAttribute("width")).toBe("28");
+    expect(rotate.getAttribute("r")).toBe("14");
+    expect(Number(rotate.getAttribute("cy"))).toBeGreaterThanOrEqual(14);
+    expect(host.querySelector(".selection")).toBeNull();
+    await act(async () => {
+      resize.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      rotate.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    });
+    expect(props.groupHandles.onResize).toHaveBeenCalledOnce();
+    expect(props.groupHandles.onRotate).toHaveBeenCalledOnce();
+    await act(async () =>
+      root.render(
+        createElement(SlideScene, {
+          ...props,
+          groupHandles: { ...props.groupHandles, canResize: false },
+        }),
+      ),
+    );
+    expect(host.querySelector('[aria-label="Resize group"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Rotate group"]')).not.toBeNull();
+    await act(async () =>
+      root.render(createElement(SlideScene, { ...props, playback: true })),
+    );
+    expect(host.querySelector("[data-group-selection]")).toBeNull();
+  });
+
   it("captures drawing above existing objects and keeps previews and guides out of playback and exports", async () => {
     const deck = drawingDeck();
     let captureTarget: SVGSVGElement | null = null;
@@ -287,6 +342,56 @@ describe("vector drawing scenes and export", () => {
     expect(drawingStream).toMatch(/\n[\d.\- ]+ l\n/);
     expect(drawingStream).toMatch(/\nf\n/); // Solid arrowhead polygon.
     expect(drawingStream).toContain("/GS1 gs"); // Half-opacity shape.
+  });
+
+  it("scales saved Local LaTeX vectors consistently in playback, SVG and PDF", async () => {
+    const deck = createDemoDeck();
+    const slide = deck.slides[0];
+    const equation = slide.objects.find(
+      (object) => object.type === "equation",
+    )!;
+    slide.objects = [equation];
+    deck.slides = [slide];
+    deck.assets = [];
+    deck.pageNumbers = undefined;
+    equation.renderer = "local-latex";
+    equation.renderScale = 2;
+    equation.localTex = { engine: "latex", preamble: "" };
+    equation.localTex.render = {
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30" viewBox="0 0 40 30"><path d="M0 0L40 0L40 30Z" fill="#123456"/></svg>',
+      width: 40,
+      height: 30,
+      inputFingerprint: localTexInputFingerprint(localTexInputs(equation, deck)),
+      profile: {
+        engine: "latex",
+        engineVersion: "fixture",
+        converterVersion: "fixture",
+        dependencies: [],
+      },
+      warnings: [],
+    };
+    const onMetrics = vi.fn();
+    await act(async () =>
+      root.render(
+        createElement(SlideScene, { deck, slide, playback: true, onMetrics }),
+      ),
+    );
+    expect(
+      host.querySelector('g[aria-label][transform="scale(2)"] path'),
+    ).not.toBeNull();
+    expect(onMetrics).toHaveBeenCalledWith(equation.id, 80, 60);
+    const svg = await renderSlideSvg(deck, slide, 0);
+    expect(
+      svg.querySelector('svg[width="80"][height="60"] path'),
+    ).not.toBeNull();
+
+    const pdf = await blobBytes(await exportDeckPdf(deck));
+    const source = pdf.toString("latin1");
+    expect(source).not.toContain("/Subtype /Image");
+    const drawing = pdfStreams(source).find((stream) =>
+      stream.includes("40. 30. l"),
+    );
+    expect(drawing).toContain("2. 0. 0. 2. 0. 0. cm");
   });
 
   it("exports all six Keynote-inspired layouts as PDF text and vector shapes", async () => {

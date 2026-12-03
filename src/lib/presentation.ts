@@ -1,17 +1,33 @@
-import type { BaseSlideObject, Slide } from "./model";
+import { isUnfilledLayoutPlaceholder } from "./media-placeholders";
+import type { BaseSlideObject, Slide, SlideObject } from "./model";
 
 /** Hidden objects never extend the live presentation's build sequence. */
 export function maxBuildStep(slide: Slide): number {
   return slide.objects.reduce(
     (last, object) =>
-      object.visible ? Math.max(last, object.build?.step ?? 0) : last,
+      isVisibleInOutput(object)
+        ? Math.max(last, object.build?.step ?? 0)
+        : last,
     0,
   );
 }
 
 export const lastBuildStep = maxBuildStep;
 
-/** Editors and static exports show the final state; live presentation passes a step. */
+export function adjacentMainSlide(
+  slides: readonly Slide[],
+  index: number,
+  direction: 1 | -1,
+): Slide | undefined {
+  for (
+    let next = index + direction;
+    next >= 0 && next < slides.length;
+    next += direction
+  )
+    if (slides[next].audienceUse === undefined) return slides[next];
+}
+
+/** Editors show the final build state; playback passes the current step. */
 export function isVisibleAtStep(
   object: BaseSlideObject,
   step?: number,
@@ -21,12 +37,16 @@ export function isVisibleAtStep(
   );
 }
 
+export function isVisibleInOutput(object: SlideObject, step?: number): boolean {
+  return isVisibleAtStep(object, step) && !isUnfilledLayoutPlaceholder(object);
+}
+
 function buildSteps(slide: Slide): number[] {
   return [
     ...new Set([
       0,
       ...slide.objects
-        .filter((object) => object.visible)
+        .filter((object) => isVisibleInOutput(object))
         .map((object) => object.build?.step ?? 0),
     ]),
   ].sort((a, b) => a - b);

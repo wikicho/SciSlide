@@ -6,6 +6,8 @@ import {
 
 export type FontSetId = "mathjax-stix2" | "mathjax-fira" | "mathjax-modern";
 export type LocalTexEngine = "latex" | "xelatex";
+export const MIN_EQUATION_RENDER_SCALE = 0.001;
+export const MAX_EQUATION_RENDER_SCALE = 1000;
 export interface LocalTexRender {
   svg: string;
   width: number;
@@ -81,6 +83,8 @@ export interface EquationObject extends BaseSlideObject {
   type: "equation";
   latex: string;
   style: { fontSetId?: FontSetId; fontSize?: number; color?: string };
+  /** Geometric scale after typesetting, independent of compiler inputs. */
+  renderScale?: number;
   displayMode: boolean;
   description: string;
   renderer?: "mathjax" | "local-latex";
@@ -134,11 +138,24 @@ export type SlideObject =
   TextObject | EquationObject | FigureObject | ShapeObject | VideoObject;
 export type AnySlideObject = SlideObject;
 
+export const MIN_SLIDE_TRANSITION_DURATION_MS = 100;
+export const MAX_SLIDE_TRANSITION_DURATION_MS = 2_000;
+
+export interface SlideTransition {
+  effect: "fade" | "push" | "morph";
+  durationMs: number;
+  direction: "left" | "right" | "up" | "down";
+}
+
 export interface Slide {
   id: string;
   title: string;
   background: string;
   notes: string;
+  /** Transition when entering this slide. Omission uses an instant cut. */
+  transition?: SlideTransition;
+  audienceUse?: "backup" | "handout";
+  masterSlideId?: string;
   objects: AnySlideObject[];
 }
 
@@ -151,10 +168,23 @@ export interface Asset {
   height: number;
 }
 
+export type PosterPaperSize = "A0" | "A1";
+export type PosterOrientation = "portrait" | "landscape";
+export type PosterColumns = 2 | 3;
+
+export interface PosterSettings {
+  paperSize: PosterPaperSize;
+  orientation: PosterOrientation;
+  columns: PosterColumns;
+}
+
 export interface Deck {
   formatVersion: "0.5.0";
   id: string;
   title: string;
+  /** Missing on older files, which remain ordinary presentations. */
+  documentType?: "presentation" | "poster";
+  poster?: PosterSettings;
   slideSize: { width: number; height: number; unit: "px96" };
   theme: {
     equation: { fontSetId: FontSetId; fontSize: number; color: string };
@@ -379,6 +409,22 @@ export function validateDeck(value: unknown): Deck {
   const groupOwners = new Map<string, string>();
   uniqueId(deck.id, "Document ID", identifiers);
   string(deck.title, "Document title");
+  if (
+    deck.documentType !== undefined &&
+    !["presentation", "poster"].includes(deck.documentType as string)
+  )
+    throw new Error("Unsupported document type.");
+  if (deck.documentType === "poster" && deck.poster === undefined)
+    throw new Error("Poster settings are missing.");
+  if (deck.poster !== undefined) {
+    const poster = record(deck.poster, "Poster settings");
+    if (!["A0", "A1"].includes(poster.paperSize as string))
+      throw new Error("Unsupported poster paper size.");
+    if (!["portrait", "landscape"].includes(poster.orientation as string))
+      throw new Error("Unsupported poster orientation.");
+    if (poster.columns !== 2 && poster.columns !== 3)
+      throw new Error("Poster columns must be 2 or 3.");
+  }
   const size = record(deck.slideSize, "Slide size");
   number(size.width, "Slide width", 100, 20_000);
   number(size.height, "Slide height", 100, 20_000);
@@ -472,6 +518,28 @@ export function validateDeck(value: unknown): Deck {
     string(slide.title, "Slide title");
     color(slide.background, "Slide background");
     string(slide.notes, "Slide notes", 100_000);
+    if (slide.masterSlideId !== undefined) id(slide.masterSlideId, "Master slide ID");
+    if (slide.audienceUse !== undefined && slide.audienceUse !== "backup" && slide.audienceUse !== "handout")
+      throw new Error("Unsupported slide use.");
+    if (slide.transition !== undefined) {
+      const transition = record(slide.transition, "Slide transition");
+      if (transition.effect !== "fade" && transition.effect !== "push" && transition.effect !== "morph")
+        throw new Error("Unsupported slide transition effect.");
+      if (
+        !["left", "right", "up", "down"].includes(
+          transition.direction as string,
+        )
+      )
+        throw new Error("Unsupported slide transition direction.");
+      number(
+        transition.durationMs,
+        "Slide transition duration",
+        MIN_SLIDE_TRANSITION_DURATION_MS,
+        MAX_SLIDE_TRANSITION_DURATION_MS,
+      );
+      if (!Number.isInteger(transition.durationMs))
+        throw new Error("Slide transition duration must be an integer.");
+    }
     array(slide.objects, "Slide objects", 1000);
     objectCount += slide.objects.length;
     if (objectCount > 10_000)
@@ -573,6 +641,13 @@ export function validateDeck(value: unknown): Deck {
           if (style.fontSize !== undefined)
             number(style.fontSize, "Equation size", 4, 500);
           if (style.color !== undefined) color(style.color, "Equation color");
+          if (object.renderScale !== undefined)
+            number(
+              object.renderScale,
+              "Equation render scale",
+              MIN_EQUATION_RENDER_SCALE,
+              MAX_EQUATION_RENDER_SCALE,
+            );
           if (
             object.renderer !== undefined &&
             !["mathjax", "local-latex"].includes(object.renderer as string)

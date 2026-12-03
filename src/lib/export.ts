@@ -9,7 +9,7 @@ import {
 } from "./inline-math";
 import { wrapText } from "./layout";
 import { resolvePageNumber } from "./model";
-import { isVisibleAtStep, nextBuildStep } from "./presentation";
+import { isVisibleInOutput, nextBuildStep } from "./presentation";
 import { shapeGeometry } from "./shape-geometry";
 import { inlineSvgStyles } from "./persistence";
 import {
@@ -575,7 +575,7 @@ export async function renderSlideSvg(
       .map((object, objectIndex) => ({ object, objectIndex }))
       .filter(
         ({ object }) =>
-          isVisibleAtStep(object, options.presentationStep) &&
+          isVisibleInOutput(object, options.presentationStep) &&
           object.opacity > 0,
       )
       .map(({ object, objectIndex }) =>

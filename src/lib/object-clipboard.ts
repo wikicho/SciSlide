@@ -4,6 +4,7 @@ import { newId } from "./model";
 import type { Asset, Deck, Slide, SlideObject } from "./model";
 import { effectiveTextFontFamily } from "./text-fonts";
 import { hasInlineMath, inlineMathFont } from "./inline-math";
+import { detachSlideMasterObject } from "./slide-masters";
 
 /** An in-memory snapshot survives source deletion and switching presentations. */
 export interface ObjectClipboard {
@@ -25,6 +26,7 @@ export function captureObjectClipboard(
   if (!objects.length) return null;
   const used = new Set<string>();
   for (const object of objects) {
+    detachSlideMasterObject(object);
     if (object.type === "text") {
       object.fontFamily = effectiveTextFontFamily(deck, object);
       delete object.fontFamilySource;

@@ -9,10 +9,12 @@ import {
   useState,
 } from "react";
 import type {
+  ComponentProps,
   CSSProperties,
   DragEvent as ReactDragEvent,
   PointerEvent,
   ReactNode,
+  RefObject,
 } from "react";
 import {
   Atom,
@@ -58,22 +60,28 @@ import {
   Group,
   Ungroup,
   Magnet,
+  ChartNoAxesCombined,
+  Workflow,
 } from "lucide-react";
 import {
   createDemoDeck,
   newId,
   DEFAULT_PAGE_NUMBERS,
+  MIN_SLIDE_TRANSITION_DURATION_MS,
+  MAX_SLIDE_TRANSITION_DURATION_MS,
   validateDeck,
 } from "./lib/model";
 import type {
   Asset,
   Deck,
+  PosterSettings,
   SlideObject,
   EquationObject,
   TextObject,
   ShapeObject,
   VideoObject,
   FigureObject,
+  SlideTransition,
 } from "./lib/model";
 import {
   buildDeckArchive,
@@ -88,10 +96,12 @@ import { renderEquation, FONT_OPTIONS } from "./lib/equations";
 import { exportDeckPdf, exportSlideSvg } from "./lib/export";
 import { exportDeckPptx } from "./lib/export-pptx";
 import {
+  adjacentMainSlide,
   maxBuildStep,
   nextBuildStep,
   previousBuildStep,
 } from "./lib/presentation";
+import { objectMotionKey } from "./lib/slide-motion";
 import { cloneDeck, pruneUnusedAssets, sameDocument } from "./lib/deck-editing";
 import {
   distributeSelection,
@@ -120,6 +130,18 @@ import { SelectionSummary } from "./components/SelectionSummary";
 import { traverseObjects } from "./lib/object-traversal";
 import { matchPlaybackShortcut } from "./lib/playback-shortcuts";
 import { FigureTools } from "./components/FigureTools";
+import { ChartDialog } from "./components/ChartDialog";
+import { DiagramDialog } from "./components/DiagramDialog";
+import {
+  readFigureChart,
+  renderChartSvg,
+  type ScientificChart,
+} from "./lib/scientific-chart";
+import {
+  readFigureDiagram,
+  renderDiagramSvg,
+  type DiagramDefinition,
+} from "./lib/diagram";
 import { createFigureInset } from "./lib/figure-editing";
 import { EquationLibraryDialog } from "./components/EquationLibraryDialog";
 import { createLibraryEquationObject } from "./lib/equation-library";
@@ -134,8 +156,19 @@ import type {
   RecoveredEquationDraft,
   RecoveryContext,
 } from "./lib/workspace-recovery";
-import { presenterChannelName, isPresenterAction } from "./lib/presenter";
-import type { PresenterAction, PresenterMessage } from "./lib/presenter";
+import {
+  presenterChannelName,
+  isPresenterAction,
+  readPresenterInk,
+  readPresenterPointer,
+} from "./lib/presenter";
+import type {
+  PresenterAction,
+  PresenterMessage,
+  PresenterPointer,
+  PresenterInk,
+  PresenterState,
+} from "./lib/presenter";
 import { PresenterDisplay } from "./components/PresenterApp";
 import {
   browserAudienceDisplay,
@@ -157,8 +190,20 @@ import {
   objectBounds,
   selectionBounds,
 } from "./lib/drawing";
+import {
+  getGroupTransformSelection,
+  groupScaleLimits,
+  rotateGroupSelection,
+  scaleGroupSelection,
+  type GroupTransformSelection,
+} from "./lib/group-transform";
 import { snapMove, snapResize, type SmartGuide } from "./lib/smart-guides";
 import { SlideScene } from "./components/SlideScene";
+import { PlaybackScene } from "./components/PlaybackScene";
+import { PresentationPenControls, usePresentationPen } from "./components/PresentationPen";
+import { BackupSlideControls } from "./components/BackupSlideControls";
+import { SlideMasterControls } from "./components/SlideMasterControls";
+import { setSlideMaster, synchronizeSlideMasters } from "./lib/slide-masters";
 import { CommitNumberInput } from "./components/CommitNumberInput";
 import { InlineEquationDialog } from "./components/InlineEquationDialog";
 import { inlineMathFont } from "./lib/inline-math";
@@ -222,10 +267,17 @@ import {
 } from "./lib/deck-themes";
 import type { DeckSlideLayoutId, DeckThemeId } from "./lib/deck-themes";
 import {
+  createPosterDeck,
+  isPosterDeck,
+  posterDimensionsLabel,
+} from "./lib/poster";
+import {
+  createLayoutPlaceholder,
   fillMediaPlaceholder,
   mediaPlaceholderCrop,
   selectedMediaPlaceholder,
 } from "./lib/media-placeholders";
+import type { LayoutPlaceholderKind } from "./lib/media-placeholders";
 import { AIDraftDialog, aiAnchorFingerprint } from "./components/AIDraftDialog";
 import type { AIDraftApplication } from "./components/AIDraftDialog";
 import type { EquationFontId } from "./lib/equations";
@@ -256,6 +308,10 @@ type FigureImportTarget = {
   placeholderId?: string;
 };
 type PdfFigureRequest = FigureImportTarget & { file: File };
+type FigureEditorRequest = FigureImportTarget & (
+  | { kind: "chart"; initial?: ScientificChart }
+  | { kind: "diagram"; initial?: DiagramDefinition }
+);
 
 interface PresentationWindow {
   role: "audience" | "presenter";
@@ -264,13 +320,15 @@ interface PresentationWindow {
   popup: Window;
   startedAt: number;
   lastDeck: Deck | null;
+  lastPointer: PresenterPointer | null;
+  lastInk: PresenterInk | null;
   unwatch?: () => void;
 }
 
 function publishPlayback(
   connection: PresentationWindow,
   deck: Deck,
-  position: { slideId: string; step: number },
+  position: Omit<PresenterState, "startedAt">,
   needsDeck = false,
 ) {
   const state = { ...position, startedAt: connection.startedAt };
@@ -294,6 +352,31 @@ function publishPlayback(
     state,
   } satisfies PresenterMessage);
   connection.lastDeck = deck;
+}
+
+type PointerSink = (pointer: PresenterPointer | null) => void;
+type InkSink = (ink: PresenterInk | null) => void;
+
+/** Keep audience pointer updates local to playback rather than the editor. */
+function LocalAudienceScene({
+  sink,
+  inkSink,
+  ...scene
+}: ComponentProps<typeof PlaybackScene> & {
+  sink: RefObject<PointerSink | null>;
+  inkSink: RefObject<InkSink | null>;
+}) {
+  const [pointer, setPointer] = useState<PresenterPointer | null>(null);
+  const [remoteInk, setRemoteInk] = useState<PresenterInk | null>(null);
+  useLayoutEffect(() => {
+    sink.current = setPointer;
+    inkSink.current = setRemoteInk;
+    return () => {
+      sink.current = null;
+      inkSink.current = null;
+    };
+  }, [sink, inkSink]);
+  return <PlaybackScene {...scene} pointer={pointer} ink={remoteInk ?? scene.ink} />;
 }
 
 type LocalRender = NonNullable<
@@ -405,6 +488,8 @@ export default function App() {
   const [deck, setDeck] = useState<Deck>(
     () => initialRecovery ?? createDemoDeck(),
   );
+  const poster = isPosterDeck(deck);
+  const maxZoom = poster ? 600 : 150;
   const [showThemeChooser, setShowThemeChooser] = useState(true);
   const [themeChooserFromEditor, setThemeChooserFromEditor] = useState(false);
   const [canResumeWorkspace, setCanResumeWorkspace] =
@@ -543,8 +628,35 @@ export default function App() {
   );
   const [draftRevision, setDraftRevision] = useState(0);
   const presentationWindow = useRef<PresentationWindow | null>(null);
-  const presenterControls = useRef<(action: PresenterAction) => void>(() => {});
-  const presenterState = useRef({ slideId: "", step: 0 });
+  const localAudiencePointer = useRef<PointerSink | null>(null);
+  const localAudienceInk = useRef<InkSink | null>(null);
+  const presenterControls = useRef<
+    (action: PresenterAction, skipTransition?: boolean) => void
+  >(() => {});
+  const backupControls = useRef<(id: string | null) => void>(() => {});
+  const presenterState = useRef<Omit<PresenterState, "startedAt">>({
+    slideId: "",
+    step: 0,
+  });
+  const publishPresenterPointer = useCallback<PointerSink>((pointer) => {
+    const connection = presentationWindow.current;
+    if (
+      connection?.role !== "audience" ||
+      (pointer
+        ? pointer.slideId !== presenterState.current.slideId
+        : !connection.lastPointer)
+    )
+      return;
+    connection.lastPointer = pointer;
+    const message: PresenterMessage = { type: "pointer", pointer };
+    connection.channel.postMessage(message);
+  }, []);
+  const publishPresenterInk = useCallback((ink: PresenterInk) => {
+    const connection = presentationWindow.current;
+    if (connection?.role !== "audience" || ink.slideId !== presenterState.current.slideId) return;
+    connection.lastInk = ink.strokes.length ? ink : null;
+    connection.channel.postMessage({ type: "ink", ink } satisfies PresenterMessage);
+  }, []);
   const replaceFigureInput = useRef<HTMLInputElement>(null);
   const replaceFigureTarget = useRef<{
     session: number;
@@ -584,12 +696,18 @@ export default function App() {
     [grid, setGrid] = useState(false),
     [fitWidth, setFitWidth] = useState(650);
   const [pdfBuildSteps, setPdfBuildSteps] = useState(false);
+  const [pdfHandout, setPdfHandout] = useState(false);
+  const backupReturn = useRef<{ slideId: string; step: number } | null>(null);
+  const [skipSlideTransition, setSkipSlideTransition] = useState(false);
   const [userLayouts, setUserLayouts] = useState<UserSlideLayout[]>([]);
   const [showUserLayouts, setShowUserLayouts] = useState(false);
-  const [editingLayoutId, setEditingLayoutId] = useState<string | null>(null);
-  const [editingLayoutSlideId, setEditingLayoutSlideId] = useState<
-    string | null
-  >(null);
+  const [figureEditor, setFigureEditor] = useState<FigureEditorRequest | null>(
+    null,
+  );
+  const [layoutEdit, setLayoutEdit] = useState<{
+    slideId: string;
+    layoutId: string | null;
+  } | null>(null);
   const [layoutBusy, setLayoutBusy] = useState(false);
   const [layoutError, setLayoutError] = useState("");
   const layoutRequest = useRef(0);
@@ -732,10 +850,24 @@ export default function App() {
     target.current?.focus();
   }, [inspectorVisible, objectListVisible, inspectorTab, selected]);
   const slide = deck.slides.find((s) => s.id === slideId) ?? deck.slides[0];
+  const localPen = usePresentationPen(slide.id, presenting && !displayWindow);
+  const activeLayoutEdit = layoutEdit?.slideId === slide.id ? layoutEdit : null;
   const slideIndex = deck.slides.indexOf(slide),
     object = slide.objects.find((o) => o.id === selected[0]);
+  const currentChart = useMemo(
+    () => object && readFigureChart(object),
+    [object],
+  );
+  const currentDiagram = useMemo(
+    () => object && readFigureDiagram(object),
+    [object],
+  );
   const selectedObjects = slide.objects.filter((o) => selected.includes(o.id));
   const multipleObjectsSelected = selectedObjects.length > 1;
+  const activeGroup = useMemo(
+    () => getGroupTransformSelection(slide.objects, selected, metrics),
+    [slide.objects, selected, metrics],
+  );
   const equationDraftCount = activeEquationDrafts(
     deck,
     recoveredDrafts.current,
@@ -763,16 +895,28 @@ export default function App() {
     inlineEquationEditRef.current = null;
     setInlineEquationEdit(null);
   }, [inlineEquationEdit, inlineEquationObject, slide.id]);
-  presenterState.current = { slideId: slide.id, step: presentationStep };
+  presenterState.current = {
+    slideId: slide.id,
+    step: presentationStep,
+    ...(skipSlideTransition && { skipTransition: true }),
+    ...(backupReturn.current && { resumeSlideId: backupReturn.current.slideId }),
+  };
   const pageNumbers = {
     ...DEFAULT_PAGE_NUMBERS,
     ...deck.pageNumbers,
     enabled: deck.pageNumbers?.enabled ?? false,
   };
   const gesture = useRef<{
-    mode: "drag" | "resize" | "draw" | "endpoint";
+    mode:
+      | "drag"
+      | "resize"
+      | "draw"
+      | "endpoint"
+      | "group-scale"
+      | "group-rotate";
     kind?: ShapeObject["shape"];
     endpoint?: "start" | "end";
+    group?: GroupTransformSelection;
     slideId: string;
     deckId: string;
     start: { x: number; y: number };
@@ -905,6 +1049,12 @@ export default function App() {
     notify,
   ]);
   const commit = useCallback((next: Deck, key = "") => {
+    try {
+      synchronizeSlideMasters(next, deckRef.current);
+    } catch (error) {
+      notify((error as Error).message);
+      return;
+    }
     const now = Date.now();
     if (
       key !== lastCommit.current.key ||
@@ -919,7 +1069,7 @@ export default function App() {
     deckRef.current = next;
     setDeck(next);
     setHistoryTick((t) => t + 1);
-  }, []);
+  }, [notify]);
   const change = useCallback(
     (fn: (d: Deck) => void, key = "") => {
       const next = cloneDeck(deckRef.current);
@@ -1586,8 +1736,8 @@ export default function App() {
                 fontSize: draft.size,
                 color: draft.color,
               };
-          o.transform.width = r.width;
-          o.transform.height = r.height;
+          o.transform.width = r.width * (o.renderScale ?? 1);
+          o.transform.height = r.height * (o.renderScale ?? 1);
         }
       });
       notify("수식을 적용했습니다.");
@@ -1604,6 +1754,12 @@ export default function App() {
     finishTextEditing();
     cancelGesture();
     setDrawingTool(null);
+    if (id !== presenterState.current.slideId) {
+      localAudiencePointer.current?.(null);
+      localAudienceInk.current?.(null);
+      if (presentationWindow.current) presentationWindow.current.lastInk = null;
+      publishPresenterPointer(null);
+    }
     setSlideId(id);
     setPresentationStep(0);
     setSelected([]);
@@ -1634,12 +1790,12 @@ export default function App() {
       switchSlide(added.id);
       setShowSlideTemplates(false);
       closeUserLayouts();
-      setEditingLayoutId(editCopy ? entry.id : null);
-      setEditingLayoutSlideId(editCopy ? added.id : null);
-      if (editCopy)
+      if (editCopy) {
+        setLayoutEdit({ slideId: added.id, layoutId: entry.id });
         notify(
-          "Edit this copy on the canvas, then use User layouts → Update to save the layout.",
+          "Edit this copy on the canvas, then choose Save layout to update your template.",
         );
+      }
     } catch (e) {
       notify((e as Error).message);
     }
@@ -1674,8 +1830,7 @@ export default function App() {
         session !== documentSession.current
       )
         return;
-      setEditingLayoutId(entry.id);
-      setEditingLayoutSlideId(active.id);
+      setLayoutEdit({ slideId: active.id, layoutId: entry.id });
       notify(
         "User layout saved. Slides already using it are kept as independent copies.",
       );
@@ -1695,10 +1850,9 @@ export default function App() {
       if (request !== layoutRequest.current) return;
       if (!(await refreshUserLayouts())) return;
       if (request !== layoutRequest.current) return;
-      if (editingLayoutId === id) {
-        setEditingLayoutId(null);
-        setEditingLayoutSlideId(null);
-      }
+      setLayoutEdit((edit) =>
+        edit?.layoutId === id ? { ...edit, layoutId: null } : edit,
+      );
     } catch (e) {
       if (request === layoutRequest.current)
         setLayoutError((e as Error).message);
@@ -1846,14 +2000,19 @@ export default function App() {
     setExportMenu(false);
     setShowSlideTemplates(true);
   };
-  const addTemplateSlide = (id: DeckSlideLayoutId) => {
-    const s = createThemedSlide(id, deck);
+  const addTemplateSlide = (id: DeckSlideLayoutId, editCopy = false) => {
+    if (busy || transitioning.current) return;
+    finishTextEditing();
+    const s = createThemedSlide(id, deckRef.current);
     change((d) => {
       d.slides.splice(slideIndex + 1, 0, s);
     });
     switchSlide(s.id);
     setShowSlideTemplates(false);
-    lastSlideLayout.current = { deckId: deck.id, id };
+    if (editCopy) {
+      setLayoutEdit({ slideId: s.id, layoutId: null });
+      notify("Customize this copy on the canvas, then choose Save layout.");
+    } else lastSlideLayout.current = { deckId: deck.id, id };
   };
   const addSlide = () => {
     if (busy || hasEditorDialog) return;
@@ -1868,7 +2027,12 @@ export default function App() {
             (layout) =>
               layout.id === "content" ||
               layout.id === "keynote-white-title-bullets",
-          )?.id ?? "blank");
+          )?.id ??
+          (poster
+            ? deck.poster?.columns === 2
+              ? "poster-two-column"
+              : "poster-three-column"
+            : "blank"));
     addTemplateSlide(id);
   };
   const duplicateSlide = (sourceId = slide.id, retainFocus = false) => {
@@ -1880,6 +2044,9 @@ export default function App() {
     s.id = newId();
     s.title += " · copy";
     s.objects = cloneObjectsWithGroups(s.objects);
+    s.objects.forEach((copy, i) => {
+      copy.metadata.motionOrigin = objectMotionKey(current.slides[index].objects[i]);
+    });
     change((d) => d.slides.splice(index + 1, 0, s));
     switchSlide(s.id);
     if (retainFocus) setTimeout(() => focusSlideCard(s.id), 0);
@@ -1942,7 +2109,13 @@ export default function App() {
             : type === "video"
               ? "Video"
               : "Shape",
-    transform: { x: 140, y: 250, width: 600, height: 120, rotation: 0 },
+    transform: {
+      x: poster ? deck.slideSize.width * 0.06 : 140,
+      y: poster ? deck.slideSize.height * 0.25 : 250,
+      width: poster ? deck.slideSize.width * 0.4 : 600,
+      height: poster ? 240 : 120,
+      rotation: 0,
+    },
     opacity: 1,
     visible: true,
     locked: false,
@@ -1961,7 +2134,7 @@ export default function App() {
         text: "Write your idea here",
         fontFamily: deck.theme.fontFamily,
         fontFamilySource: "deck",
-        fontSize: 40,
+        fontSize: poster ? 64 : 40,
         fontWeight: 400,
         color: getDeckTheme(deck)?.palette.ink ?? "#132d40",
         align: "left",
@@ -1970,7 +2143,7 @@ export default function App() {
       const r = await renderEquation(
         "E = mc^2",
         deck.theme.equation.fontSetId,
-        48,
+        poster ? deck.theme.equation.fontSize : 48,
         deck.theme.equation.color,
       );
       o = {
@@ -2006,6 +2179,18 @@ export default function App() {
     if (o.type === "text") beginTextEditing(o);
     else if (o.type === "equation" && !inlineEquationEditRef.current)
       setEquationEditorId(o.id);
+  };
+  const insertLayoutPlaceholder = (kind: LayoutPlaceholderKind) => {
+    finishTextEditing();
+    cancelGesture();
+    setDrawingTool(null);
+    const placeholder = createLayoutPlaceholder(deckRef.current, kind);
+    change((next) => {
+      next.slides
+        .find((target) => target.id === slide.id)!
+        .objects.push(placeholder);
+    });
+    setSelected([placeholder.id]);
   };
   const deleteObjects = () => {
     const ids = editableSelection(slide.objects, selected);
@@ -2476,6 +2661,7 @@ export default function App() {
     layoutLoadRequest.current++;
     setShowUserLayouts(false);
     setShowSlideTemplates(false);
+    setFigureEditor(null);
     setLayoutBusy(false);
     setLayoutError("");
     recoverySessionId.current = newId();
@@ -2497,8 +2683,7 @@ export default function App() {
     setPdfFigure(null);
     setPptxImportWarnings([]);
     setMetrics({});
-    setEditingLayoutId(null);
-    setEditingLayoutSlideId(null);
+    setLayoutEdit(null);
     setZoom(100);
     deckRef.current = next;
     setDeck(next);
@@ -2684,12 +2869,18 @@ export default function App() {
     setThemeChooserFromEditor(workspaceActive.current);
     setShowThemeChooser(true);
   };
-  const createPresentation = async (themeId: DeckThemeId | "demo") => {
+  const createPresentation = async (
+    themeId: DeckThemeId | "demo",
+    posterSettings?: PosterSettings,
+  ) => {
     if (busy || transitioning.current) return;
     transitioning.current = true;
     try {
-      const next =
-        themeId === "demo" ? createDemoDeck() : createThemeDeck(themeId);
+      const next = posterSettings
+        ? createPosterDeck(posterSettings)
+        : themeId === "demo"
+          ? createDemoDeck()
+          : createThemeDeck(themeId);
       if (!(await confirmDocumentChange())) return;
       await desktop?.clearDocument();
       replaceDocument(next, "");
@@ -2713,7 +2904,11 @@ export default function App() {
       setBusy("");
     }
   };
-  const applyFigureAsset = (asset: Asset, target: FigureImportTarget) => {
+  const applyFigureAsset = (
+    asset: Asset,
+    target: FigureImportTarget,
+    generated?: Pick<FigureObject, "name" | "metadata">,
+  ) => {
     const current = deckRef.current;
     const targetSlide = current.slides.find((s) => s.id === target.slideId);
     if (
@@ -2738,12 +2933,17 @@ export default function App() {
           .find((s) => s.id === target.slideId)!
           .objects.find((o) => o.id === target.objectId)! as FigureObject;
         figure.assetId = asset.id;
+        delete figure.metadata.scientificChart;
+        delete figure.metadata.diagram;
+        Object.assign(figure.metadata, generated?.metadata);
         pruneUnusedAssets(d);
       });
       notify(
         exportWarnings.length
           ? exportWarnings.join(" ")
-          : "Figure replaced. Layout and crop preserved.",
+          : generated
+            ? `${generated.name} updated.`
+            : "Figure replaced. Layout and crop preserved.",
       );
       return;
     }
@@ -2753,6 +2953,7 @@ export default function App() {
       type: "figure",
       assetId: asset.id,
       alt: asset.name,
+      ...generated,
       transform: {
         x: Math.max(
           0,
@@ -2793,6 +2994,39 @@ export default function App() {
     switchSlide(target.slideId);
     setSelected([figure.id]);
     if (exportWarnings.length) notify(exportWarnings.join(" "));
+  };
+  const openFigureEditor = (
+    kind: FigureEditorRequest["kind"],
+    figure?: FigureObject,
+  ) => {
+    if (busy || hasEditorDialog || transitioning.current) return;
+    if (figure && isObjectLocked(figure, slide.objects)) return;
+    const target = {
+      deckId: deck.id,
+      session: documentSession.current,
+      slideId: slide.id,
+      objectId: figure?.id,
+    };
+    const request: FigureEditorRequest =
+      kind === "chart"
+        ? { ...target, kind, initial: figure && readFigureChart(figure) }
+        : { ...target, kind, initial: figure && readFigureDiagram(figure) };
+    if (figure && !request.initial) return;
+    finishTextEditing();
+    cancelGesture();
+    setDrawingTool(null);
+    setFigureEditor(request);
+  };
+  const applyGeneratedFigure = async (
+    svg: string,
+    generated: Pick<FigureObject, "name" | "metadata">,
+  ) => {
+    if (!figureEditor) return;
+    const file = new File([svg], `${generated.name}.svg`, {
+      type: "image/svg+xml",
+    });
+    applyFigureAsset(await importFigure(file), figureEditor, generated);
+    setFigureEditor(null);
   };
   const importFigureFile = async (file: File, target: FigureImportTarget) => {
     if (busy) return;
@@ -2996,8 +3230,12 @@ export default function App() {
           : "Preparing SVG",
     );
     try {
-      const snapshot = cloneDeck(deckRef.current),
-        blob =
+      const snapshot = cloneDeck(deckRef.current);
+      if (kind === "pdf" && pdfHandout && !isPosterDeck(snapshot)) {
+        snapshot.slides = snapshot.slides.filter((item) => item.audienceUse !== "backup");
+        if (!snapshot.slides.length) throw new Error("No slides are included in the handout.");
+      }
+      const blob =
           kind === "pptx"
             ? await exportDeckPptx(snapshot)
             : kind === "pdf"
@@ -3031,6 +3269,8 @@ export default function App() {
     cancelGesture();
     setDrawingTool(null);
     setPresentationStep(0);
+    backupReturn.current = null;
+    setSkipSlideTransition(false);
     setPresenting(true);
     if (localAudience)
       document.documentElement.requestFullscreen?.().catch(() => {});
@@ -3039,6 +3279,8 @@ export default function App() {
     const connection = presentationWindow.current;
     if (!connection) return;
     presentationWindow.current = null;
+    localAudiencePointer.current?.(null);
+    localAudienceInk.current?.(null);
     connection.unwatch?.();
     connection.channel.postMessage({
       type: "ended",
@@ -3052,23 +3294,52 @@ export default function App() {
     closeDisplayWindow();
     setPresenting(false);
     setPresentationStep(0);
+    setSkipSlideTransition(false);
     if (localAudience && document.fullscreenElement)
       document.exitFullscreen?.().catch(() => {});
   }, [closeDisplayWindow]);
   const nextPresentation = () => {
     const next = nextBuildStep(slide, presentationStep);
     if (next !== null) setPresentationStep(next);
-    else if (slideIndex < deck.slides.length - 1)
-      switchSlide(deck.slides[slideIndex + 1].id);
+    else if (backupReturn.current) jumpToBackup(null);
+    else {
+      const target = adjacentMainSlide(deck.slides, slideIndex, 1);
+      if (target) switchSlide(target.id);
+    }
   };
   const previousPresentation = () => {
     const previous = previousBuildStep(slide, presentationStep);
     if (previous !== null) setPresentationStep(previous);
-    else if (slideIndex > 0) {
-      const previousSlide = deck.slides[slideIndex - 1];
-      switchSlide(previousSlide.id);
-      setPresentationStep(maxBuildStep(previousSlide));
+    else if (backupReturn.current) jumpToBackup(null);
+    else {
+      const target = adjacentMainSlide(deck.slides, slideIndex, -1);
+      if (target) {
+        switchSlide(target.id);
+        setPresentationStep(maxBuildStep(target));
+      }
     }
+  };
+  const jumpToBackup = (id: string | null) => {
+    if (id === null) {
+      const resume = backupReturn.current;
+      if (resume) {
+        backupReturn.current = null;
+        switchSlide(resume.slideId);
+        setPresentationStep(resume.step);
+      }
+      return;
+    }
+    const target = deckRef.current.slides.find((item) => item.id === id && item.audienceUse === "backup");
+    if (!target || id === presenterState.current.slideId) return;
+    backupReturn.current ??= { slideId: presenterState.current.slideId, step: presenterState.current.step };
+    switchSlide(id);
+  };
+  const updateSlideTransition = (transition?: SlideTransition) => {
+    change((next) => {
+      const target = next.slides.find((item) => item.id === slide.id)!;
+      if (transition) target.transition = transition;
+      else delete target.transition;
+    });
   };
   const openDisplayWindow = (
     role: PresentationWindow["role"],
@@ -3111,6 +3382,8 @@ export default function App() {
       popup,
       startedAt: Date.now(),
       lastDeck: null,
+      lastPointer: null,
+      lastInk: null,
     };
     presentationWindow.current = connection;
     setDisplayWindow(connection);
@@ -3124,20 +3397,60 @@ export default function App() {
           presenterState.current,
           event.data.needsDeck,
         );
+        if (
+          event.data.needsDeck &&
+          connection.role === "audience" &&
+          connection.lastPointer?.slideId === presenterState.current.slideId
+        )
+          channel.postMessage({
+            type: "pointer",
+            pointer: connection.lastPointer,
+          } satisfies PresenterMessage);
+        if (event.data.needsDeck && connection.role === "audience" && connection.lastInk?.slideId === presenterState.current.slideId)
+          channel.postMessage({ type: "ink", ink: connection.lastInk } satisfies PresenterMessage);
+      } else if (event.data.type === "ink" && connection.role === "presenter") {
+        const ink = readPresenterInk(event.data.ink);
+        if (ink?.slideId === presenterState.current.slideId) localAudienceInk.current?.(ink);
+      } else if (
+        event.data.type === "pointer" &&
+        connection.role === "presenter"
+      ) {
+        const pointer = readPresenterPointer(event.data.pointer);
+        if (
+          pointer !== undefined &&
+          (pointer === null || pointer.slideId === presenterState.current.slideId)
+        )
+          localAudiencePointer.current?.(pointer);
+      } else if (
+        event.data.type === "jump" &&
+        connection.role === "presenter" &&
+        (typeof event.data.slideId === "string" || event.data.slideId === null)
+      ) {
+        backupControls.current(event.data.slideId);
       } else if (
         event.data.type === "action" &&
         isPresenterAction(event.data.action)
       )
-        presenterControls.current(event.data.action);
+        presenterControls.current(event.data.action, event.data.skipTransition === true);
     };
     return true;
   };
-  const startPresent = (withPresenter = false) => {
+  const startPresent = (withPresenter = false, fromStart = false) => {
     if (displayRequest.current || presenting) return;
     const launch = (display: AudienceDisplay | null) => {
+      const slides = deckRef.current.slides;
+      const position = slides.findIndex((item) => item.id === presenterState.current.slideId);
+      const first = adjacentMainSlide(slides, -1, 1);
+      const initial = fromStart ? first : slides[position]?.audienceUse === undefined
+        ? slides[position] ?? first : adjacentMainSlide(slides, position, 1) ?? first;
+      if (!initial) return notify("Mark a slide as Main to start presenting.");
       if (display) {
-        if (openDisplayWindow("audience", display)) beginPlayback(false);
+        if (openDisplayWindow("audience", display)) {
+          if (initial.id !== presenterState.current.slideId) switchSlide(initial.id);
+          beginPlayback(false);
+        }
       } else if (!withPresenter || openDisplayWindow("presenter")) {
+        if (initial.id !== presenterState.current.slideId) switchSlide(initial.id);
         beginPlayback(true);
       }
     };
@@ -3158,25 +3471,27 @@ export default function App() {
       if (session === documentSession.current) launch(display);
     });
   };
-  presenterControls.current = (action) => {
+  presenterControls.current = (action, skipTransition = false) => {
+    if (action === "exit") return stopPresent();
+    setSkipSlideTransition(skipTransition);
     if (action === "next") nextPresentation();
     else if (action === "previous") previousPresentation();
-    else if (action === "first") switchSlide(deck.slides[0].id);
-    else if (action === "last") {
-      const last = deck.slides[deck.slides.length - 1];
-      switchSlide(last.id);
-      setPresentationStep(maxBuildStep(last));
-    } else if (action === "exit") stopPresent();
+    else {
+      backupReturn.current = null;
+      const target = action === "first" ? adjacentMainSlide(deck.slides, -1, 1) : adjacentMainSlide(deck.slides, deck.slides.length, -1);
+      if (target) {
+        switchSlide(target.id);
+        if (action === "last") setPresentationStep(maxBuildStep(target));
+      }
+    }
   };
+  backupControls.current = jumpToBackup;
   useEffect(() => {
     const connection = presentationWindow.current;
     // The child requests its first snapshot after subscribing to the channel.
     if (!connection?.lastDeck || !presenting) return;
-    publishPlayback(connection, deck, {
-      slideId: slide.id,
-      step: presentationStep,
-    });
-  }, [deck, slide.id, presentationStep, presenting]);
+    publishPlayback(connection, deck, presenterState.current);
+  }, [deck, slide.id, presentationStep, presenting, skipSlideTransition]);
   useEffect(() => {
     if (!displayWindow) return;
     const timer = setInterval(() => {
@@ -3376,7 +3691,10 @@ export default function App() {
       case "zoomIn":
       case "zoomOut":
         setZoom((value) =>
-          Math.max(50, Math.min(150, value + (action === "zoomIn" ? 10 : -10))),
+          Math.max(
+            50,
+            Math.min(maxZoom, value + (action === "zoomIn" ? 10 : -10)),
+          ),
         );
         break;
       case "fitSlide":
@@ -3461,8 +3779,7 @@ export default function App() {
         else startPresent();
         break;
       case "presentFromStart":
-        switchSlide(deckRef.current.slides[0].id);
-        startPresent();
+        startPresent(false, true);
         break;
       case "presenterView":
         startPresent(true);
@@ -3480,6 +3797,7 @@ export default function App() {
     showMathLibrary ||
     showEquationLibrary ||
     showUserLayouts ||
+    !!figureEditor ||
     !!inlineEquationEdit;
   const hasEditorDialog = hasOtherEditorDialog || equationEditorOpen;
   const acceptCanvasFileDrag = (event: ReactDragEvent<HTMLDivElement>) => {
@@ -3912,6 +4230,68 @@ export default function App() {
     // from the object. Capture object drags only once the pointer moves.
     if (mode !== "drag") svg.setPointerCapture(e.pointerId);
   };
+  const startGroupGesture = (
+    e: PointerEvent<SVGRectElement | SVGCircleElement>,
+    mode: "group-scale" | "group-rotate",
+  ) => {
+    const svg = e.currentTarget.ownerSVGElement;
+    if (e.button !== 0 || !svg || !activeGroup || busy || hasEditorDialog)
+      return;
+    e.preventDefault();
+    cancelGesture();
+    gesture.current = {
+      mode,
+      group: activeGroup,
+      slideId: slide.id,
+      deckId: deck.id,
+      start: position(e, svg),
+      objects: [...activeGroup.members],
+      current: {},
+      svg,
+      pointerId: e.pointerId,
+    };
+    svg.setPointerCapture(e.pointerId);
+  };
+  const commitGroupTransform = (
+    operation: (group: GroupTransformSelection) => SlideObject[],
+  ) => {
+    if (!activeGroup || busy || hasEditorDialog) return;
+    try {
+      const members = operation(activeGroup);
+      if (members === activeGroup.members) return;
+      const replacements = new Map(members.map((member) => [member.id, member]));
+      change((next) => {
+        const target = next.slides.find((item) => item.id === slide.id)!;
+        target.objects = target.objects.map(
+          (item) => replacements.get(item.id) ?? item,
+        );
+      });
+    } catch (error) {
+      notify((error as Error).message);
+    }
+  };
+  const groupPreview = gesture.current?.group ?? activeGroup;
+  let groupBounds = activeGroup?.bounds;
+  if (groupPreview && groupBounds && Object.keys(preview).length) {
+    const transformed = groupPreview.members.map(
+      (member) => preview[member.id] ?? member,
+    );
+    const transformedMetrics = Object.fromEntries(
+      groupPreview.members.flatMap((member) => {
+        const size = groupPreview.metrics?.[member.id];
+        if (!size) return [];
+        const current = preview[member.id] ?? member;
+        const scale = current.transform.width / member.transform.width;
+        return [[member.id, { width: size.width * scale, height: size.height * scale }]];
+      }),
+    );
+    groupBounds = selectionBounds(
+      transformed,
+      transformed.map((member) => member.id),
+      transformedMetrics,
+    ) ?? groupBounds;
+  }
+  const groupLimits = activeGroup ? groupScaleLimits(activeGroup) : null;
   useEffect(() => {
     const move = (e: globalThis.PointerEvent) => {
       const g = gesture.current;
@@ -3931,6 +4311,42 @@ export default function App() {
         if (e.type === "pointermove") g.svg.setPointerCapture(g.pointerId);
       }
       const next: Record<string, SlideObject> = {};
+      if (g.group) {
+        const { bounds } = g.group;
+        const pivot = { x: bounds.x, y: bounds.y };
+        const center = {
+          x: bounds.x + bounds.width / 2,
+          y: bounds.y + bounds.height / 2,
+        };
+        try {
+          let members: SlideObject[];
+          if (g.mode === "group-scale") {
+            const diagonal = bounds.width ** 2 + bounds.height ** 2;
+            const factor = diagonal
+              ? 1 + (dx * bounds.width + dy * bounds.height) / diagonal
+              : 1;
+            const { min, max } = groupScaleLimits(g.group, pivot);
+            members = scaleGroupSelection(
+              g.group,
+              Math.max(min, Math.min(max, factor)),
+              pivot,
+            );
+          } else {
+            const angle = (point: typeof p) =>
+              Math.atan2(point.y - center.y, point.x - center.x);
+            const degrees = (((angle(p) - angle(g.start)) * 180) / Math.PI + 540) % 360 - 180;
+            members = rotateGroupSelection(
+              g.group,
+              e.shiftKey ? Math.round(degrees / 15) * 15 : degrees,
+            );
+          }
+          g.current = Object.fromEntries(members.map((member) => [member.id, member]));
+          setPreview(g.current);
+        } catch {
+          // Keep the last valid preview if an extreme rotation exceeds model coordinates.
+        }
+        return;
+      }
       if (g.mode === "draw") {
         let end = {
           x: Math.max(0, Math.min(deck.slideSize.width, p.x)),
@@ -4140,9 +4556,12 @@ export default function App() {
       if (g.mode === "draw" || Object.keys(g.current).length || distance > 0)
         move(e);
       gesture.current = null;
+      const currentSlide = deckRef.current.slides.find((s) => s.id === g.slideId);
       const validDocument =
         deckRef.current.id === g.deckId &&
-        deckRef.current.slides.some((s) => s.id === g.slideId);
+        currentSlide &&
+        (!g.group ||
+          g.group.members.every((member) => currentSlide.objects.includes(member)));
       if (g.mode === "draw") {
         const shape = Object.values(g.current)[0];
         if (
@@ -4305,7 +4724,7 @@ export default function App() {
         if (!playback) return;
         e.preventDefault();
         if (!playback.execute) return;
-        presenterControls.current(playback.action);
+        presenterControls.current(playback.action, e.repeat);
         return;
       }
       if (action) {
@@ -4355,7 +4774,6 @@ export default function App() {
             ["ArrowLeft", "ArrowRight"].includes(e.key))
         ) {
           e.preventDefault();
-          if (e.repeat) return;
           const index =
             (focusedIndex >= 0 ? focusedIndex : slideIndex) +
             (["ArrowDown", "ArrowRight"].includes(e.key) ? 1 : -1);
@@ -4468,6 +4886,9 @@ export default function App() {
         {recoveryHistoryDialog}
         <ThemeChooser
           onChoose={createPresentation}
+          onChoosePoster={(settings) =>
+            createPresentation("scientific", settings)
+          }
           onHelp={() => setShowHelp(true)}
           onOpen={() => void openDesktopDocument()}
           onRecover={() => void openRecoveryHistory()}
@@ -4524,11 +4945,13 @@ export default function App() {
         <PresenterDisplay
           deck={deck}
           state={{
-            slideId: slide.id,
-            step: presentationStep,
+            ...presenterState.current,
             startedAt: displayWindow.startedAt,
           }}
           onAction={presenterControls.current}
+          onJumpToSlide={jumpToBackup}
+          onPointerPosition={publishPresenterPointer}
+          onInkChange={publishPresenterInk}
         />
       </>
     );
@@ -4538,13 +4961,17 @@ export default function App() {
       <div className="presentation-view">
         {saveChangesDialog}
         {recoveryHistoryDialog}
-        <SlideScene
-          key={slide.id}
+        <LocalAudienceScene
+          sink={localAudiencePointer}
+          inkSink={localAudienceInk}
           deck={deck}
           slide={slide}
           slideIndex={slideIndex}
           presentationStep={presentationStep}
-          playback
+          skipTransition={skipSlideTransition}
+          ink={localPen.ink}
+          penEnabled={localPen.enabled}
+          onInkChange={localPen.update}
         />
         {toast && (
           <div className="presentation-toast" role="status">
@@ -4552,10 +4979,12 @@ export default function App() {
           </div>
         )}
         <div className="presentation-controls">
+          <BackupSlideControls deck={deck} slide={slide} onJump={jumpToBackup} />
+          {!displayWindow && <PresentationPenControls pen={localPen} />}
           <IconButton
             title="Previous step or slide"
-            onClick={previousPresentation}
-            disabled={slideIndex === 0 && presentationStep === 0}
+            onClick={() => presenterControls.current("previous")}
+            disabled={!backupReturn.current && !adjacentMainSlide(deck.slides, slideIndex, -1) && presentationStep === 0}
           >
             <ChevronLeft size={20} />
           </IconButton>
@@ -4569,9 +4998,9 @@ export default function App() {
           </span>
           <IconButton
             title="Next step or slide"
-            onClick={nextPresentation}
+            onClick={() => presenterControls.current("next")}
             disabled={
-              slideIndex === deck.slides.length - 1 &&
+              !backupReturn.current && !adjacentMainSlide(deck.slides, slideIndex, 1) &&
               presentationStep >= maxBuildStep(slide)
             }
           >
@@ -4614,7 +5043,7 @@ export default function App() {
         </div>
         <div className="document-title">
           <input
-            aria-label="Presentation title"
+            aria-label={poster ? "Poster title" : "Presentation title"}
             value={deck.title}
             onChange={(e) =>
               change((d) => {
@@ -4630,7 +5059,8 @@ export default function App() {
               className="file-save-state"
               aria-label="Document save status"
               title={
-                documentFilename || "Save this presentation as a .scislide file"
+                documentFilename ||
+                `Save this ${poster ? "poster" : "presentation"} as a .scislide file`
               }
             >
               {busy === "Packaging deck"
@@ -4681,13 +5111,15 @@ export default function App() {
           </span>
         </div>
         <div className="header-actions">
-          <button
-            className="button light"
-            title={shortcutTitle("Present", "present")}
-            onClick={() => startPresent()}
-          >
-            <Presentation size={16} /> Present
-          </button>
+          {!poster && (
+            <button
+              className="button light"
+              title={shortcutTitle("Present", "present")}
+              onClick={() => startPresent()}
+            >
+              <Presentation size={16} /> Present
+            </button>
+          )}
           <ExportMenu
             open={exportMenu}
             onOpenChange={setExportMenu}
@@ -4695,6 +5127,8 @@ export default function App() {
             platform={keyboardPlatform}
             includeBuildSteps={pdfBuildSteps}
             onBuildStepsChange={setPdfBuildSteps}
+            handout={poster ? undefined : pdfHandout}
+            onHandoutChange={setPdfHandout}
             onExport={(kind) => void runExport(kind)}
           />
         </div>
@@ -4740,11 +5174,15 @@ export default function App() {
               <Save size={18} /> <span>Save .scislide</span>
             </IconButton>
             <IconButton
-              title={shortcutTitle("New presentation", "new")}
-              ariaLabel="New presentation"
+              title={shortcutTitle(
+                poster ? "New document" : "New presentation",
+                "new",
+              )}
+              ariaLabel={poster ? "New document" : "New presentation"}
               onClick={newPresentation}
             >
-              <FilePlus2 size={18} /> <span>New presentation</span>
+              <FilePlus2 size={18} />{" "}
+              <span>{poster ? "New document" : "New presentation"}</span>
             </IconButton>
           </div>
 
@@ -4758,20 +5196,24 @@ export default function App() {
           <button type="button" className="tool" onClick={openUserLayouts}>
             <Layers size={16} /> User layouts
           </button>
-          <button
-            type="button"
-            className="tool"
-            onClick={() => startPresent(true)}
-          >
-            <Presentation size={16} /> Presenter display
-          </button>
-          <button
-            type="button"
-            className="tool"
-            onClick={() => setShowAiDraft(true)}
-          >
-            <Sparkles size={16} /> AI draft
-          </button>
+          {!poster && (
+            <button
+              type="button"
+              className="tool"
+              onClick={() => startPresent(true)}
+            >
+              <Presentation size={16} /> Presenter display
+            </button>
+          )}
+          {!poster && (
+            <button
+              type="button"
+              className="tool"
+              onClick={() => setShowAiDraft(true)}
+            >
+              <Sparkles size={16} /> AI draft
+            </button>
+          )}
           <button
             type="button"
             className="tool"
@@ -4871,16 +5313,16 @@ export default function App() {
           <button
             type="button"
             className="tool"
-            aria-label="New slide"
+            aria-label={poster ? "New poster" : "New slide"}
             onClick={addSlide}
           >
-            <Plus size={18} /> Slide
+            <Plus size={18} /> {poster ? "Poster" : "Slide"}
           </button>
           <button
             type="button"
             className="tool slide-layout-toggle"
-            aria-label="Choose slide layout"
-            title="Choose slide layout"
+            aria-label={poster ? "Choose poster layout" : "Choose slide layout"}
+            title={poster ? "Choose poster layout" : "Choose slide layout"}
             onClick={openSlideTemplates}
           >
             <ChevronDown size={14} />
@@ -4968,6 +5410,20 @@ export default function App() {
           </IconButton>
         </ToolbarMenu>
         <ToolbarMenu label="Insert" disabled={!!busy || hasEditorDialog}>
+          <button
+            type="button"
+            className="tool"
+            onClick={() => openFigureEditor("chart")}
+          >
+            <ChartNoAxesCombined size={17} /> Chart
+          </button>
+          <button
+            type="button"
+            className="tool"
+            onClick={() => openFigureEditor("diagram")}
+          >
+            <Workflow size={17} /> Diagram
+          </button>
           <button className="tool" onClick={() => setShowEquationLibrary(true)}>
             <BookOpen size={17} /> My equations
           </button>
@@ -4984,6 +5440,33 @@ export default function App() {
           >
             <Video size={18} /> Video
           </button>
+          <span className="toolbar-divider" aria-hidden="true" />
+          <div className="toolbar-group" role="group" aria-label="Placeholders">
+            <button
+              className="tool"
+              onClick={() => insertLayoutPlaceholder("title")}
+            >
+              <Type size={17} /> Title placeholder
+            </button>
+            <button
+              className="tool"
+              onClick={() => insertLayoutPlaceholder("text")}
+            >
+              <Type size={17} /> Text placeholder
+            </button>
+            <button
+              className="tool"
+              onClick={() => insertLayoutPlaceholder("photo")}
+            >
+              <ImagePlus size={17} /> Photo placeholder
+            </button>
+            <button
+              className="tool"
+              onClick={() => insertLayoutPlaceholder("video")}
+            >
+              <Video size={17} /> Video placeholder
+            </button>
+          </div>
         </ToolbarMenu>
         <div className="toolbar-end">
           <ToolbarMenu label="View" disabled={!!busy || hasEditorDialog}>
@@ -5030,10 +5513,10 @@ export default function App() {
         <aside className="slide-sidebar">
           <div className="sidebar-heading">
             <span>
-              SLIDES <b>{deck.slides.length}</b>
+              {poster ? "POSTERS" : "SLIDES"} <b>{deck.slides.length}</b>
             </span>
             <IconButton
-              title="Add slide"
+              title={poster ? "Add poster" : "Add slide"}
               onClick={addSlide}
               disabled={!!busy || hasEditorDialog}
             >
@@ -5052,12 +5535,15 @@ export default function App() {
             onClick={addSlide}
             disabled={!!busy || hasEditorDialog}
           >
-            <Plus size={17} /> New slide
+            <Plus size={17} /> {poster ? "New poster" : "New slide"}
           </button>
           <div className="slide-clipboard-actions">
             <button
-              aria-label="Copy slide"
-              title={shortcutTitle("Copy slide", "copy")}
+              aria-label={poster ? "Copy poster" : "Copy slide"}
+              title={shortcutTitle(
+                poster ? "Copy poster" : "Copy slide",
+                "copy",
+              )}
               disabled={!!busy || hasEditorDialog}
               onClick={() => copySlide()}
             >
@@ -5074,21 +5560,21 @@ export default function App() {
           </div>
           <div className="sidebar-bottom">
             <IconButton
-              title="Duplicate slide"
+              title={poster ? "Duplicate poster" : "Duplicate slide"}
               onClick={() => duplicateSlide()}
               disabled={!!busy || hasEditorDialog}
             >
               <Copy size={15} />
             </IconButton>
             <IconButton
-              title="Move slide up"
+              title={poster ? "Move poster up" : "Move slide up"}
               onClick={() => moveSlide(-1)}
               disabled={slideIndex === 0 || !!busy || hasEditorDialog}
             >
               <ArrowUp size={16} />
             </IconButton>
             <IconButton
-              title="Move slide down"
+              title={poster ? "Move poster down" : "Move slide down"}
               onClick={() => moveSlide(1)}
               disabled={
                 slideIndex === deck.slides.length - 1 ||
@@ -5099,7 +5585,7 @@ export default function App() {
               <ArrowDown size={16} />
             </IconButton>
             <IconButton
-              title="Delete slide"
+              title={poster ? "Delete poster" : "Delete slide"}
               onClick={() => removeSlide()}
               disabled={deck.slides.length < 2 || !!busy}
             >
@@ -5115,23 +5601,36 @@ export default function App() {
         <main className="editor-area">
           <div className="canvas-heading">
             <div>
-              <span>WORKSPACE</span>
-              <h1 title={slide.title || "Untitled slide"}>
-                {slide.title || "Untitled slide"}
+              <span>
+                {poster
+                  ? `POSTER · ${posterDimensionsLabel(deck)}`
+                  : "WORKSPACE"}
+              </span>
+              <h1
+                title={
+                  slide.title || (poster ? "Untitled poster" : "Untitled slide")
+                }
+              >
+                {slide.title || (poster ? "Untitled poster" : "Untitled slide")}
               </h1>
               <div className="mobile-slide-nav">
                 <select
-                  aria-label="Slide navigator"
+                  aria-label={poster ? "Poster navigator" : "Slide navigator"}
                   value={slide.id}
                   onChange={(e) => switchSlide(e.target.value)}
                 >
                   {deck.slides.map((s, i) => (
                     <option key={s.id} value={s.id}>
-                      {i + 1}. {s.title || "Untitled slide"}
+                      {i + 1}.{" "}
+                      {s.title ||
+                        (poster ? "Untitled poster" : "Untitled slide")}
                     </option>
                   ))}
                 </select>
-                <IconButton title="Add mobile slide" onClick={addSlide}>
+                <IconButton
+                  title={poster ? "Add mobile poster" : "Add mobile slide"}
+                  onClick={addSlide}
+                >
                   <Plus size={16} />
                 </IconButton>
               </div>
@@ -5156,13 +5655,23 @@ export default function App() {
                               ? "Start with text, an equation, or a figure"
                               : "Click to select · Shift-click for more · Tab through objects"}
             </span>
+            {activeLayoutEdit && (
+              <button
+                type="button"
+                className="button light"
+                disabled={!!busy || hasEditorDialog}
+                onClick={openUserLayouts}
+              >
+                <Save size={16} /> Save layout
+              </button>
+            )}
           </div>
           <div
-            className={`canvas-viewport ${grid ? "show-grid" : ""} ${dropActive ? "file-drop-active" : ""}`}
+            className={`canvas-viewport ${poster ? "poster-viewport" : ""} ${grid ? "show-grid" : ""} ${dropActive ? "file-drop-active" : ""}`}
             ref={canvasRef}
             tabIndex={0}
             role="region"
-            aria-label="Slide canvas"
+            aria-label={poster ? "Poster canvas" : "Slide canvas"}
             aria-describedby="canvas-interaction-hint"
             onDragEnter={acceptCanvasFileDrag}
             onDragOver={acceptCanvasFileDrag}
@@ -5255,6 +5764,16 @@ export default function App() {
                 onMetrics={onMetrics}
                 onPointer={(e, o) => startGesture(e, o, "drag")}
                 onResize={(e, o) => startGesture(e, o, "resize")}
+                groupHandles={
+                  groupBounds && !textEditing
+                    ? {
+                        bounds: groupBounds,
+                        canResize: groupBounds.width > 0 || groupBounds.height > 0,
+                        onResize: (e) => startGroupGesture(e, "group-scale"),
+                        onRotate: (e) => startGroupGesture(e, "group-rotate"),
+                      }
+                    : undefined
+                }
                 onEndpoint={(e, o, endpoint) =>
                   startGesture(e, o, "endpoint", endpoint)
                 }
@@ -5266,6 +5785,12 @@ export default function App() {
                   if (o.type === "equation") {
                     openEquationEditor(o);
                     return;
+                  }
+                  if (o.type === "figure") {
+                    if (readFigureChart(o))
+                      return openFigureEditor("chart", o);
+                    if (readFigureDiagram(o))
+                      return openFigureEditor("diagram", o);
                   }
                   setSelected([o.id]);
                   setInspectorVisible(true);
@@ -5301,7 +5826,8 @@ export default function App() {
           </div>
           <div className="canvas-footer">
             <span>
-              Slide {slideIndex + 1} of {deck.slides.length}
+              {poster ? "Poster" : "Slide"} {slideIndex + 1} of{" "}
+              {deck.slides.length}
               <span className="footer-separator">·</span>
               {selected.length
                 ? `${selected.length} selected`
@@ -5323,38 +5849,43 @@ export default function App() {
               </span>
             </span>
             <div>
-              <IconButton title="Fit slide" onClick={() => setZoom(100)}>
+              <IconButton
+                title={poster ? "Fit poster" : "Fit slide"}
+                onClick={() => setZoom(100)}
+              >
                 <Maximize2 size={14} />
               </IconButton>
               <input
                 aria-label="Canvas zoom"
                 type="range"
                 min="50"
-                max="150"
+                max={maxZoom}
                 value={zoom}
                 onChange={(e) => setZoom(Number(e.target.value))}
               />
               <span
                 title={
                   zoom === 100
-                    ? "Slide fitted to the available canvas"
-                    : `${zoom}% of the fitted slide size`
+                    ? `${poster ? "Poster" : "Slide"} fitted to the available canvas`
+                    : `${zoom}% of the fitted ${poster ? "poster" : "slide"} size`
                 }
               >
                 {zoom === 100 ? "Fit" : `${zoom}%`}
               </span>
             </div>
           </div>
-          <SpeakerNotes
-            value={slide.notes}
-            onChange={(value) =>
-              change((next) => {
-                next.slides.find(
-                  (candidate) => candidate.id === slide.id,
-                )!.notes = value;
-              }, "notes")
-            }
-          />
+          {!poster && (
+            <SpeakerNotes
+              value={slide.notes}
+              onChange={(value) =>
+                change((next) => {
+                  next.slides.find(
+                    (candidate) => candidate.id === slide.id,
+                  )!.notes = value;
+                }, "notes")
+              }
+            />
+          )}
         </main>
         <aside
           className="inspector"
@@ -6019,12 +6550,34 @@ export default function App() {
                   )}
                   {object.type === "figure" && (
                     <div className="inspector-section">
-                      <div className="section-label">FIGURE</div>
+                      <div className="section-label">
+                        {currentChart ? "CHART" : currentDiagram ? "DIAGRAM" : "FIGURE"}
+                      </div>
                       <FigureExportNotice
                         asset={deck.assets.find(
                           (asset) => asset.id === object.assetId,
                         )}
                       />
+                      {currentChart && (
+                        <button
+                          type="button"
+                          className="button light figure-replace"
+                          disabled={!!busy || isObjectLocked(object, slide.objects)}
+                          onClick={() => openFigureEditor("chart", object)}
+                        >
+                          <ChartNoAxesCombined size={15} /> Edit chart data
+                        </button>
+                      )}
+                      {currentDiagram && (
+                        <button
+                          type="button"
+                          className="button light figure-replace"
+                          disabled={!!busy || isObjectLocked(object, slide.objects)}
+                          onClick={() => openFigureEditor("diagram", object)}
+                        >
+                          <Workflow size={15} /> Edit diagram
+                        </button>
+                      )}
                       <button
                         className="button light figure-replace"
                         disabled={
@@ -6250,6 +6803,56 @@ export default function App() {
                   hidden={inspectorTab !== "arrange"}
                   data-inspector-section="arrange"
                 >
+                  {!poster && !multipleObjectsSelected && (
+                    <div className="inspector-section">
+                      <Field label="Motion link">
+                        <input
+                          maxLength={128}
+                          placeholder="Same label on both slides"
+                          value={typeof object.metadata.motionLink === "string" ? object.metadata.motionLink : ""}
+                          disabled={isObjectLocked(object, slide.objects)}
+                          onChange={(event) => {
+                            const link = event.target.value;
+                            updateObject(object.id, (item) => {
+                              if (link) item.metadata.motionLink = link;
+                              else delete item.metadata.motionLink;
+                            }, `motion-link:${object.id}`);
+                          }}
+                        />
+                      </Field>
+                    </div>
+                  )}
+                  {activeGroup && groupLimits && (
+                    <div className="inspector-section">
+                      <div className="section-label">GROUP GEOMETRY</div>
+                      <div className="field-row">
+                        <Field label="Scale (%)">
+                          <CommitNumberInput
+                            resetKey={activeGroup.groupId}
+                            syncKey={Math.max(activeGroup.bounds.width, activeGroup.bounds.height)}
+                            aria-label="Scale group (%)"
+                            value={100}
+                            min={groupLimits.min * 100}
+                            max={groupLimits.max * 100}
+                            step={5}
+                            onCommit={(percent) => commitGroupTransform((group) => scaleGroupSelection(group, percent / 100))}
+                          />
+                        </Field>
+                        <Field label="Rotate by (°)">
+                          <CommitNumberInput
+                            resetKey={activeGroup.groupId}
+                            syncKey={activeGroup.members[0].transform.rotation}
+                            aria-label="Rotate group by (degrees)"
+                            value={0}
+                            min={-359}
+                            max={359}
+                            step={15}
+                            onCommit={(degrees) => commitGroupTransform((group) => rotateGroupSelection(group, degrees))}
+                          />
+                        </Field>
+                      </div>
+                    </div>
+                  )}
                   <div
                     className="inspector-section"
                     hidden={multipleObjectsSelected}
@@ -6257,8 +6860,8 @@ export default function App() {
                     <div className="section-label">POSITION & SIZE</div>
                     {object.groupId && (
                       <p className="field-hint">
-                        Position moves the whole group. Ungroup to resize or
-                        rotate a member.
+                        Position moves the whole group. Select the group on the
+                        canvas to resize or rotate all members together.
                       </p>
                     )}
                     <div className="field-row">
@@ -6511,7 +7114,9 @@ export default function App() {
                     className="button document-settings-button"
                     onClick={() => setInspectorTab("document")}
                   >
-                    Edit slide and document
+                    {poster
+                      ? "Edit poster and document"
+                      : "Edit slide and document"}
                   </button>
                 </div>
               </>
@@ -6521,8 +7126,16 @@ export default function App() {
               data-inspector-section="document"
             >
               <div className="inspector-section">
-                <div className="section-label">SLIDE</div>
-                <Field label="Slide title">
+                <div className="section-label">
+                  {poster ? "POSTER" : "SLIDE"}
+                </div>
+                {poster && (
+                  <p className="field-hint">
+                    {posterDimensionsLabel(deck)} · PDF exports at this physical
+                    size.
+                  </p>
+                )}
+                <Field label={poster ? "Poster page title" : "Slide title"}>
                   <input
                     value={slide.title}
                     onChange={(e) =>
@@ -6536,8 +7149,11 @@ export default function App() {
                 <Field label="Background">
                   <div className="color-field">
                     <input
-                      aria-label="Slide background"
+                      aria-label={
+                        poster ? "Poster background" : "Slide background"
+                      }
                       type="color"
+                      disabled={!!slide.masterSlideId}
                       value={slide.background}
                       onChange={(e) =>
                         change((d) => {
@@ -6550,6 +7166,98 @@ export default function App() {
                   </div>
                 </Field>
               </div>
+              {!poster && (
+                <div className="inspector-section">
+                  <div className="section-label">TRANSITION</div>
+                  <Field label="Slide transition">
+                    <select
+                      value={slide.transition?.effect ?? "none"}
+                      onChange={(event) => {
+                        const effect = event.target.value;
+                        updateSlideTransition(
+                          effect === "fade" || effect === "push" || effect === "morph"
+                            ? {
+                                effect,
+                                durationMs: slide.transition?.durationMs ?? 400,
+                                direction: slide.transition?.direction ?? "left",
+                              }
+                            : undefined,
+                        );
+                      }}
+                    >
+                      <option value="none">None</option>
+                      <option value="fade">Fade</option>
+                      <option value="push">Push</option>
+                      <option value="morph">Object motion</option>
+                    </select>
+                  </Field>
+                  {slide.transition && (
+                    <Field label="Transition duration (ms)">
+                      <CommitNumberInput
+                        resetKey={slide.id}
+                        value={slide.transition.durationMs}
+                        min={MIN_SLIDE_TRANSITION_DURATION_MS}
+                        max={MAX_SLIDE_TRANSITION_DURATION_MS}
+                        step={50}
+                        onCommit={(durationMs) => {
+                          if (slide.transition)
+                            updateSlideTransition({
+                              ...slide.transition,
+                              durationMs: Math.round(durationMs),
+                            });
+                        }}
+                      />
+                    </Field>
+                  )}
+                  {slide.transition?.effect === "push" && (
+                    <Field label="Push direction">
+                      <select
+                        value={slide.transition.direction}
+                        onChange={(event) => {
+                          if (slide.transition)
+                            updateSlideTransition({
+                              ...slide.transition,
+                              direction: event.target.value as SlideTransition["direction"],
+                            });
+                        }}
+                      >
+                        <option value="left">Left</option>
+                        <option value="right">Right</option>
+                        <option value="up">Up</option>
+                        <option value="down">Down</option>
+                      </select>
+                    </Field>
+                  )}
+                </div>
+              )}
+              {!poster && (
+                <div className="inspector-section">
+                  <div className="section-label">SLIDE USE</div>
+                  <Field label="Slide use">
+                    <select value={slide.audienceUse ?? "main"} onChange={(event) => {
+                      const use = event.target.value;
+                      change((next) => {
+                        const item = next.slides.find((candidate) => candidate.id === slide.id)!;
+                        if (use === "backup" || use === "handout") item.audienceUse = use;
+                        else delete item.audienceUse;
+                      });
+                    }}>
+                      <option value="main">Main</option>
+                      <option value="backup">Backup</option>
+                      <option value="handout">Handout only</option>
+                    </select>
+                  </Field>
+                </div>
+              )}
+              {!poster && (
+                <SlideMasterControls deck={deck} slide={slide} onChange={(master) => {
+                  try {
+                    change((next) => setSlideMaster(next, slide.id, master));
+                  } catch (error) {
+                    notify((error as Error).message);
+                  }
+                }} />
+              )}
               <div className="inspector-section">
                 <div className="section-label">DECK TYPOGRAPHY</div>
                 <Field label="Default text font">
@@ -7274,8 +7982,10 @@ export default function App() {
           deck={deck}
           userLayouts={userLayouts}
           onChooseUserLayout={(id) => insertUserLayout(id)}
+          onEditUserLayout={(id) => insertUserLayout(id, true)}
           onManageUserLayouts={openUserLayouts}
           onChoose={addTemplateSlide}
+          onEditLayout={(id) => addTemplateSlide(id, true)}
           onClose={closeSlideTemplates}
         />
       )}
@@ -7284,15 +7994,37 @@ export default function App() {
           deck={deck}
           slide={slide}
           entries={userLayouts}
-          editingLayoutId={
-            editingLayoutSlideId === slide.id ? editingLayoutId : null
-          }
+          editingLayoutId={activeLayoutEdit?.layoutId}
           busy={layoutBusy}
           error={layoutError}
           onSave={(name, id) => void saveUserLayout(name, id)}
           onDelete={(id) => void removeUserLayout(id)}
           onEdit={(id) => insertUserLayout(id, true)}
           onClose={closeUserLayouts}
+        />
+      )}
+      {figureEditor?.kind === "chart" && (
+        <ChartDialog
+          initial={figureEditor.initial}
+          onApply={(chart) =>
+            applyGeneratedFigure(renderChartSvg(chart), {
+              name: chart.series && chart.series.length > 1 ? "Multi-series chart" : chart.kind === "line" ? "Line chart" : "Scatter chart",
+              metadata: { scientificChart: chart },
+            })
+          }
+          onClose={() => setFigureEditor(null)}
+        />
+      )}
+      {figureEditor?.kind === "diagram" && (
+        <DiagramDialog
+          initial={figureEditor.initial}
+          onApply={(diagram) =>
+            applyGeneratedFigure(renderDiagramSvg(diagram), {
+              name: `${diagram.kind[0].toUpperCase()}${diagram.kind.slice(1)} diagram`,
+              metadata: { diagram },
+            })
+          }
+          onClose={() => setFigureEditor(null)}
         />
       )}
       {pdfFigure && (

@@ -428,18 +428,14 @@ describe("OS-specific keyboard commands in the editor", () => {
   }
 
   async function changeField(
-    field: HTMLTextAreaElement | HTMLSelectElement,
+    field: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
     value: string,
   ) {
     await act(async () => {
-      const prototype =
-        field instanceof HTMLSelectElement
-          ? HTMLSelectElement.prototype
-          : HTMLTextAreaElement.prototype;
-      Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(
-        field,
-        value,
-      );
+      Object.getOwnPropertyDescriptor(
+        Object.getPrototypeOf(field),
+        "value",
+      )!.set!.call(field, value);
       field.dispatchEvent(
         new Event(field instanceof HTMLSelectElement ? "change" : "input", {
           bubbles: true,
@@ -1490,9 +1486,13 @@ describe("OS-specific keyboard commands in the editor", () => {
     },
   );
 
-  it("opens the existing presenter display on Windows Alt-F5 and closes it on exit", async () => {
+  it("opens the presenter display on Windows Alt-F5 and mirrors its pointer during local playback", async () => {
     const close = vi.fn();
-    const channel = { postMessage: vi.fn(), close: vi.fn(), onmessage: null };
+    const channel = {
+      postMessage: vi.fn(),
+      close: vi.fn(),
+      onmessage: null as ((event: { data: PresenterMessage }) => void) | null,
+    };
     vi.stubGlobal(
       "BroadcastChannel",
       class {
@@ -1511,6 +1511,12 @@ describe("OS-specific keyboard commands in the editor", () => {
     expect(open).toHaveBeenCalledOnce();
     expect(open.mock.calls[0][0]).toContain("#presenter=");
     expect(host.querySelector(".presentation-view")).toBeTruthy();
+    const receive = (pointer: Extract<PresenterMessage, { type: "pointer" }>["pointer"]) =>
+      act(async () => channel.onmessage!({ data: { type: "pointer", pointer } }));
+    await receive({ slideId: deck.slides[0].id, x: 0.2, y: 0.8 });
+    expect(host.querySelector("[data-presenter-pointer]")).not.toBeNull();
+    await receive(null);
+    expect(host.querySelector("[data-presenter-pointer]")).toBeNull();
     await key("Escape");
     expect(close).toHaveBeenCalledOnce();
     expect(channel.close).toHaveBeenCalledOnce();
@@ -2106,18 +2112,21 @@ describe("OS-specific keyboard commands in the editor", () => {
   });
 
   it("uses the shared playback Escape and repeat policy in the audience window", async () => {
-    deck.slides.push({ ...createBlankSlide(), title: "Second" });
+    deck.slides.push(
+      { ...createBlankSlide(), title: "Second" },
+      { ...createBlankSlide(), title: "Third" },
+    );
     await render("MacIntel");
     await key("p", { metaKey: true, altKey: true });
     const view = host.querySelector<HTMLElement>(".presentation-view")!;
     const counter = () =>
       host.querySelector(".presentation-controls > span")?.textContent;
-    expect(counter()).toBe("1 / 2");
-    for (const value of ["ArrowRight", "Home", "End", "Escape", "q"])
+    expect(counter()).toBe("1 / 3");
+    for (const value of [" ", "PageDown", "Home", "End", "Escape", "q"])
       expect((await key(value, { repeat: true }, view)).defaultPrevented).toBe(
         true,
       );
-    expect(counter()).toBe("1 / 2");
+    expect(counter()).toBe("1 / 3");
     expect(host.querySelector(".presentation-view")).toBe(view);
     for (const value of ["Escape", "Q", "Home", "PageDown"])
       expect(
@@ -2135,16 +2144,88 @@ describe("OS-specific keyboard commands in the editor", () => {
     for (const control of [input, video, audio, mediaButton])
       for (const value of ["Escape", "ArrowRight", " ", "Enter"])
         expect((await key(value, {}, control)).defaultPrevented).toBe(false);
-    expect(counter()).toBe("1 / 2");
+    expect(counter()).toBe("1 / 3");
     expect(host.querySelector(".presentation-view")).toBe(view);
     const next = button("Next step or slide");
     expect((await key(" ", {}, next)).defaultPrevented).toBe(false);
     expect((await key("Enter", {}, next)).defaultPrevented).toBe(false);
     await key("ArrowRight", { shiftKey: true }, view);
-    expect(counter()).toBe("2 / 2");
+    expect(counter()).toBe("2 / 3");
+    expect(
+      (await key("ArrowRight", { shiftKey: true, repeat: true }, view))
+        .defaultPrevented,
+    ).toBe(true);
+    expect(counter()).toBe("3 / 3");
+    await key("ArrowRight", { repeat: true }, view);
+    expect(counter()).toBe("3 / 3");
+    await key("ArrowLeft", {}, view);
+    await key("ArrowLeft", { repeat: true }, view);
+    expect(counter()).toBe("1 / 3");
     expect((await key("Escape", {}, next)).defaultPrevented).toBe(true);
     expect(host.querySelector(".presentation-view")).toBeNull();
     expect(await persist()).toEqual(deck);
+  });
+
+  it("recovers edited slide transitions and bypasses them for held navigation keys", async () => {
+    deck.slides.push(
+      { ...createBlankSlide(), title: "Second" },
+      {
+        ...createBlankSlide(),
+        title: "Third",
+        transition: { effect: "fade", durationMs: 400, direction: "left" },
+      },
+    );
+    await render("MacIntel");
+    await click("Slide 2: Second");
+    await click("Document");
+    const field = <T extends HTMLInputElement | HTMLSelectElement>(
+      label: string,
+    ) =>
+      [...host.querySelectorAll<HTMLLabelElement>("label.field")].find(
+        (item) => item.firstElementChild?.textContent === label,
+      )!.control as T;
+    const transition = () => field<HTMLSelectElement>("Slide transition");
+    const direction = () => field<HTMLSelectElement>("Push direction");
+    const duration = () => field<HTMLInputElement>("Transition duration (ms)");
+    expect(transition().value).toBe("none");
+    await changeField(transition(), "push");
+    await changeField(duration(), "750");
+    await key("Enter", {}, duration());
+    await changeField(direction(), "up");
+    expect((await persist()).slides[1].transition).toEqual({
+      effect: "push",
+      durationMs: 750,
+      direction: "up",
+    });
+    await click("Undo");
+    expect(direction().value).toBe("left");
+    expect(duration().value).toBe("750");
+    await click("Redo");
+    const recovered = await persist();
+    expect(recovered.slides[1].transition?.direction).toBe("up");
+
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    vi.mocked(loadRecovery).mockReturnValue(null);
+    vi.mocked(loadWorkspaceRecovery).mockResolvedValue({
+      deck: recovered,
+      savedAt: new Date().toISOString(),
+      equationDrafts: [],
+    });
+    await render("MacIntel");
+    await key("p", { metaKey: true, altKey: true });
+    const view = host.querySelector<HTMLElement>(".presentation-view")!;
+    const running = () => view.querySelector("[data-slide-transition]");
+    const counter = () =>
+      view.querySelector(".presentation-controls > span")?.textContent;
+    expect(counter()).toBe("1 / 3");
+    expect(running()).toBeNull();
+    await key("ArrowRight", {}, view);
+    expect(counter()).toBe("2 / 3");
+    expect(running()?.getAttribute("data-slide-transition")).toBe("push");
+    await key("ArrowRight", { repeat: true }, view);
+    expect(counter()).toBe("3 / 3");
+    expect(running()).toBeNull();
   });
 
   it("ignores repeated canvas deletion and locked nudges without adding undo entries", async () => {
@@ -2164,25 +2245,35 @@ describe("OS-specific keyboard commands in the editor", () => {
     expect(button("Undo").disabled).toBe(true);
   });
 
-  it("consumes repeated thumbnail navigation and deletion without changing selection, deck or history", async () => {
-    deck.slides.push({ ...createBlankSlide(), title: "Second" });
+  it("repeats thumbnail arrow navigation and still ignores repeated deletion", async () => {
+    deck.slides.push(
+      { ...createBlankSlide(), title: "Second" },
+      { ...createBlankSlide(), title: "Third" },
+    );
     await render("MacIntel");
-    await click("Select Research panel");
-    const second = button("Slide 2: Second");
-    await act(async () => second.focus());
-    for (const value of ["ArrowUp", "ArrowDown", "Delete", "Backspace"])
-      expect(
-        (await key(value, { repeat: true }, second)).defaultPrevented,
-      ).toBe(true);
+    const first = host.querySelector<HTMLButtonElement>(".slide-card")!;
+    const second = button("Slide 2: Second"),
+      third = button("Slide 3: Third");
+    const active = () => host.querySelector('.slide-card[aria-current="true"]');
+    await act(async () => first.focus());
+    await key("ArrowDown", {}, first);
+    expect(active()).toBe(second);
     expect(document.activeElement).toBe(second);
     expect(
-      host
-        .querySelector('.slide-card[aria-current="true"]')
-        ?.getAttribute("data-slide-id"),
-    ).toBe(deck.slides[0].id);
-    expect(button("Select Research panel").getAttribute("aria-pressed")).toBe(
-      "true",
-    );
+      (await key("ArrowDown", { repeat: true }, second)).defaultPrevented,
+    ).toBe(true);
+    expect(active()).toBe(third);
+    expect(document.activeElement).toBe(third);
+    await key("ArrowDown", { repeat: true }, third);
+    for (const value of ["Delete", "Backspace"])
+      expect(
+        (await key(value, { repeat: true }, third)).defaultPrevented,
+      ).toBe(true);
+    expect(active()).toBe(third);
+    await key("ArrowUp", {}, third);
+    await key("ArrowUp", { repeat: true }, second);
+    expect(active()).toBe(first);
+    expect(document.activeElement).toBe(first);
     expect(await persist()).toEqual(deck);
     expect(button("Undo").disabled).toBe(true);
   });

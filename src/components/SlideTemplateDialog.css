@@ -1,0 +1,39 @@
+.template-card-actions {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 4px;
+}
+.template-card-actions > .template-card {
+  flex: 1;
+}
+.template-edit-action {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--ui-ink);
+  font-size: 11px;
+  font-weight: 500;
+}
+.template-edit-action:hover:not(:disabled) {
+  background: var(--ui-selected);
+}
+.template-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (max-width: 600px) {
+  .template-dialog > .template-footer {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .template-footer-actions {
+    justify-content: flex-start;
+  }
+}

@@ -322,7 +322,10 @@ function cleanVersion(text) {
       .slice(0, 160) || ""
   );
 }
-const hasFlags = (help, flags) => flags.every((flag) => help.includes(flag));
+const hasFlags = (help, flags) => {
+  const advertised = new Set(help.match(/--[A-Za-z][A-Za-z0-9-]*/g) || []);
+  return flags.every((flag) => advertised.has(flag));
+};
 
 export function providerCompatibility(id, version, help) {
   if (id === "codex") {
@@ -338,12 +341,14 @@ export function providerCompatibility(id, version, help) {
       "--skip-git-repo-check",
       "--color",
     ];
-    return /(?:^|\s)0\.160\.\d+(?:\s|$)/.test(version) && hasFlags(help, flags)
+    // Check the controls we use instead of pinning the release number, so CLI
+    // updates stay connected while strict config still rejects removed settings.
+    return hasFlags(help, flags)
       ? { available: true, restriction: "read-only" }
       : {
           available: false,
           reason:
-            "Codex CLI 0.160.x with isolated configuration and structured output is required. Other versions need a compatibility review.",
+            "This Codex CLI lacks required isolation or structured-output options. Install a CLI with --ignore-user-config, --ignore-rules, --strict-config, read-only sandboxing and JSON schema output support.",
         };
   }
   if (id === "claude") {

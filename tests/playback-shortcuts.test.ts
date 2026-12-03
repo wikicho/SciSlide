@@ -104,16 +104,38 @@ describe("shared audience and presenter shortcuts", () => {
     }
   });
 
-  it("consumes recognized auto-repeat without repeating actions", () => {
+  it.each(["mac", "windows", "linux"] as const)(
+    "repeats all four arrow keys with or without Shift on %s",
+    (platform) => {
+      for (const [value, action] of [
+        ["ArrowRight", "next"],
+        ["ArrowDown", "next"],
+        ["ArrowLeft", "previous"],
+        ["ArrowUp", "previous"],
+      ] as const)
+        for (const shiftKey of [false, true])
+          expect(
+            matchPlaybackShortcut(
+              key(value, { repeat: true, shiftKey }),
+              platform,
+            ),
+          ).toEqual({ action, execute: true });
+    },
+  );
+
+  it("consumes other recognized repeat events without executing their actions", () => {
     for (const [platform, value] of [
-      ["mac", "ArrowRight"],
-      ["mac", "ArrowLeft"],
+      ["mac", " "],
+      ["mac", "PageUp"],
+      ["mac", "PageDown"],
       ["mac", "Home"],
       ["mac", "End"],
       ["mac", "Escape"],
       ["mac", "q"],
       ["windows", "n"],
       ["windows", "p"],
+      ["linux", "Enter"],
+      ["linux", "Backspace"],
       ["linux", "-"],
     ] as const)
       expect(
@@ -172,6 +194,13 @@ describe("shared audience and presenter shortcuts", () => {
           expect(
             matchPlaybackShortcut(key(value), platform, target),
           ).toBeNull();
+      expect(
+        matchPlaybackShortcut(
+          key("ArrowRight", { repeat: true }),
+          "mac",
+          target,
+        ),
+      ).toBeNull();
     },
   );
 

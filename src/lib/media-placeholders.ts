@@ -1,14 +1,113 @@
 import { cleanupGroups, isObjectLocked } from "./drawing";
+import { getDeckTheme } from "./deck-themes";
+import { newId } from "./model";
 import type {
   Asset,
+  Deck,
   FigureCrop,
   FigureObject,
   ShapeObject,
   Slide,
+  SlideObject,
+  TextObject,
   VideoObject,
 } from "./model";
 
 export type MediaPlaceholderKind = "photo" | "video";
+export type LayoutPlaceholderKind = "title" | "text" | MediaPlaceholderKind;
+
+const layoutPlaceholders = {
+  title: { name: "Title placeholder", prompt: "Add a title" },
+  text: { name: "Text placeholder", prompt: "Add text" },
+  photo: { name: "Photo placeholder", prompt: "Add a photo" },
+  video: { name: "Video placeholder", prompt: "Add a video" },
+} as const;
+
+export function createLayoutPlaceholder(
+  deck: Deck,
+  kind: LayoutPlaceholderKind,
+): TextObject | ShapeObject {
+  const { width: pageWidth, height: pageHeight } = deck.slideSize;
+  const palette = getDeckTheme(deck)?.palette;
+  const isText = kind === "title" || kind === "text";
+  const fontSize = Math.min(
+    500,
+    Math.max(
+      4,
+      Math.round(
+        Math.min(pageWidth, pageHeight) * (kind === "title" ? 0.06 : 0.038),
+      ),
+    ),
+  );
+  const mediaHeight = Math.min(pageHeight * 0.3, pageWidth * 0.44 * (9 / 16));
+  const width = isText
+    ? pageWidth * (kind === "title" ? 0.84 : 0.38)
+    : mediaHeight * (16 / 9);
+  const height = isText
+    ? Math.max(fontSize * 1.4, pageHeight * (kind === "title" ? 0.1 : 0.16))
+    : mediaHeight;
+  const base = {
+    id: newId(),
+    name: layoutPlaceholders[kind].name,
+    transform: {
+      x: isText ? pageWidth * 0.08 : pageWidth * 0.71 - width / 2,
+      y: pageHeight * { title: 0.08, text: 0.26, photo: 0.24, video: 0.6 }[kind],
+      width,
+      height,
+      rotation: 0,
+    },
+    opacity: 1,
+    visible: true,
+    locked: false,
+    metadata: { layoutPlaceholder: kind },
+  };
+  if (isText)
+    return {
+      ...base,
+      type: "text",
+      text: "",
+      fontFamily: deck.theme.fontFamily,
+      fontFamilySource: "deck",
+      fontSize,
+      fontWeight: kind === "title" ? 700 : 400,
+      color: palette?.ink ?? "#17263c",
+      align: "left",
+    };
+
+  return {
+    ...base,
+    type: "shape",
+    metadata: { ...base.metadata, mediaPlaceholder: kind },
+    shape: "rect",
+    fill: palette?.surface ?? "#f1f4f7",
+    stroke: palette?.muted ?? "#657489",
+    strokeWidth: Math.min(12, Math.max(1, pageHeight / 400)),
+    strokeStyle: "dashed",
+  };
+}
+
+/** Prompts are editor UI and stay separate from the slide's source content. */
+export function layoutPlaceholderPrompt(
+  object: SlideObject,
+): string | undefined {
+  const kind = object.metadata.layoutPlaceholder;
+  if (object.type === "text" && (kind === "title" || kind === "text"))
+    return layoutPlaceholders[kind].prompt;
+  if (
+    object.type === "shape" &&
+    (kind === "photo" || kind === "video") &&
+    object.metadata.mediaPlaceholder === kind
+  )
+    return layoutPlaceholders[kind].prompt;
+  return undefined;
+}
+
+export function isUnfilledLayoutPlaceholder(object: SlideObject): boolean {
+  return (
+    layoutPlaceholderPrompt(object) !== undefined &&
+    (object.type !== "text" || !object.text.trim())
+  );
+}
 
 function placeholderIsLocked(slide: Slide, frame: ShapeObject): boolean {
   return (
@@ -82,6 +181,7 @@ export function fillMediaPlaceholder(
   media.locked = frame.locked;
   media.metadata = { ...frame.metadata, ...media.metadata };
   delete media.metadata.mediaPlaceholder;
+  delete media.metadata.layoutPlaceholder;
   if (frame.groupId) media.groupId = frame.groupId;
   if (frame.build) media.build = { ...frame.build };
   slide.objects = slide.objects

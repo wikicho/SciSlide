@@ -1,0 +1,59 @@
+.diagram-labels {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+}
+.diagram-labels li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, auto);
+  align-items: end;
+  gap: 4px;
+}
+.diagram-labels input[aria-invalid="true"] {
+  border-color: #9f433f;
+}
+.diagram-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.diagram-canvas {
+  position: relative;
+  aspect-ratio: 900 / 540;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--line);
+  background: white;
+}
+.diagram-canvas img {
+  display: block;
+  width: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+  user-select: none;
+}
+.diagram-node-handle {
+  position: absolute;
+  padding: 0;
+  border-radius: 5px;
+  cursor: grab;
+  touch-action: none;
+}
+.diagram-node-handle:hover:not(:disabled) {
+  background: rgb(82 104 200 / 10%);
+}
+.diagram-node-handle:active:not(:disabled) {
+  cursor: grabbing;
+}
+.diagram-preview-help {
+  margin: 10px 0;
+  color: var(--ui-ink-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.diagram-dialog .figure-editor-preview > p {
+  min-height: 0;
+  padding: 12px;
+}

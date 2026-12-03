@@ -157,10 +157,12 @@ describe("reusable user slide layouts", () => {
     source.theme.inlineMathFontSetId = "mathjax-fira";
     source.slides = [slide];
     slide.notes = "Remember the evidence";
+    slide.transition = { effect: "push", durationMs: 400, direction: "right" };
     const saved = captureUserSlideLayout(source, slide, " Results ");
     const preview = userSlideLayoutPreviewDeck(saved);
     expect(saved.name).toBe("Results");
     expect(preview.slides[0].notes).toBe(slide.notes);
+    expect(preview.slides[0].transition).toEqual(slide.transition);
     expect(
       preview.slides[0].objects.find((o) => o.id === equation.id),
     ).toMatchObject({ style: source.theme.equation });
@@ -180,6 +182,9 @@ describe("reusable user slide layouts", () => {
       saved,
     );
     const second = instantiateUserSlideLayout(target, first.id, saved);
+    expect(first.transition).toEqual(slide.transition);
+    expect(second.transition).toEqual(first.transition);
+    expect(second.transition).not.toBe(first.transition);
     const identifiers = target.slides.flatMap((s) => [
       s.id,
       ...s.objects.map((o) => o.id),

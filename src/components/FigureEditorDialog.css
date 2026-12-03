@@ -1,0 +1,160 @@
+.figure-editor-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(980px, calc(100vw - 40px));
+  max-height: calc(100dvh - 40px);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--ui-surface);
+  box-shadow: 0 20px 70px #16344730;
+}
+.figure-editor-dialog > header,
+.figure-editor-dialog > footer {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 24px;
+}
+.figure-editor-dialog > header {
+  border-bottom: 1px solid var(--line);
+}
+.figure-editor-dialog > footer {
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  background: var(--ui-surface-muted);
+}
+.figure-editor-dialog h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 600;
+}
+.figure-editor-main {
+  display: grid;
+  grid-template-columns: minmax(270px, 1fr) minmax(0, 1.15fr);
+  gap: 24px;
+  min-height: 0;
+  overflow: auto;
+  padding: 22px 24px 24px;
+}
+.figure-editor-fields,
+.figure-editor-preview {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.chart-dialog-source,
+.chart-dialog-axis {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.figure-editor-dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+}
+.figure-editor-dialog label :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 6px;
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  font-size: 13px;
+  font-weight: 400;
+}
+.figure-editor-dialog label :is(input, select, textarea):disabled {
+  background: var(--ui-surface-muted);
+  color: var(--ui-ink-muted);
+}
+.figure-editor-dialog label textarea {
+  min-height: 110px;
+  resize: vertical;
+  font-family: ui-monospace, monospace;
+  line-height: 1.48;
+}
+.chart-dialog-source-actions,
+.figure-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.chart-dialog-source-actions {
+  justify-content: space-between;
+  color: var(--ui-ink-muted);
+  font-size: 11px;
+}
+.chart-dialog-settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 12px;
+  margin-top: 16px;
+}
+.figure-editor-preview figcaption {
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.figure-editor-preview > :is(img, p) {
+  width: 100%;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.figure-editor-preview > img {
+  display: block;
+  background: white;
+}
+.figure-editor-preview > p {
+  display: grid;
+  align-content: center;
+  min-height: 170px;
+  padding: 20px;
+  background: var(--ui-surface-muted);
+  color: var(--ui-ink-muted);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.figure-editor-dialog .figure-editor-error {
+  color: #9f433f;
+}
+.figure-editor-dialog > footer p {
+  margin: 0 auto 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.figure-editor-actions {
+  flex-shrink: 0;
+  justify-content: flex-end;
+}
+@media (max-width: 700px) {
+  .figure-editor-dialog {
+    width: calc(100vw - 20px);
+    max-height: calc(100dvh - 20px);
+  }
+  .figure-editor-main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .figure-editor-main,
+  .figure-editor-dialog > header,
+  .figure-editor-dialog > footer {
+    padding: 14px 16px;
+  }
+  .figure-editor-dialog > footer {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}

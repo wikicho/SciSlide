@@ -12,6 +12,8 @@ Since 0.6.10, SciSlide preserves acknowledged file-save state when resuming a wo
 
 Quick native PNG/PDF drops, file drops over pending inline text, and drop-highlight cleanup remain available.
 
+Quick native PNG/PDF drops, file drops over pending inline text, and drop-highlight cleanup remain available.
+
 ## Update CLI
 
 Portable builds include `bin/scislide`; Debian packages expose it as `scislide`. Run `scislide --check-update` to check only, or `scislide --update` to download a newer matching installer from GitHub Releases. The default destination is `~/Downloads/SciSlide-updates`; `--output DIR` changes it. Development prereleases are included unless `--stable` is specified. SHA-256 is verified before success, and the CLI prints the installer path and installation command. Installation remains a separate step. The bundled runtime handles the CLI without opening an editor or requiring Node.js. Published v0.6.2 packages predate this feature.

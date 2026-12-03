@@ -59,7 +59,11 @@ const deck = {
 async function fixture(
   t,
   generation = "normal",
-  { providers = ["codex"], environment = {} } = {},
+  {
+    providers = ["codex"],
+    environment = {},
+    codexVersion = "codex-cli 0.169.0",
+  } = {},
 ) {
   const directory = await realpath(
     await mkdtemp(path.join(os.tmpdir(), "scislide-ai-test-")),
@@ -72,7 +76,7 @@ async function fixture(
     const { spawn } = require('node:child_process');
     const provider = process.argv[2];
     const args = process.argv.slice(3);
-    const versions = {codex:'codex-cli 0.160.0', claude:'2.1.300 (Claude Code)', gemini:'0.62.0'};
+    const versions = {codex:${JSON.stringify(codexVersion)}, claude:'2.1.300 (Claude Code)', gemini:'0.62.0'};
     const help = ${JSON.stringify({ codex: codexHelp, claude: claudeHelp, gemini: geminiHelp })};
     if (args.includes('--version')) { console.log(versions[provider]); process.exit(0); }
     if (args.includes('--help')) { console.log(help[provider]); process.exit(0); }
@@ -187,23 +191,54 @@ test("the content schema requires every field and input escapes CLI file referen
   assert.equal(AI_SCHEMA.properties.slides.items.additionalProperties, false);
 });
 
-test("providers fail closed without reviewed CLI controls", () => {
+test("Codex updates stay compatible when the required CLI controls remain", () => {
+  for (const version of [
+    "codex-cli 0.160.0",
+    "codex-cli 0.169.0",
+    "codex-cli 0.169.1",
+    "codex-cli 0.170.0",
+    "codex-cli 1.0.0",
+  ]) {
+    assert.equal(
+      providerCompatibility("codex", version, codexHelp).restriction,
+      "read-only",
+    );
+  }
+});
+
+test("providers fail closed without required CLI controls", () => {
   assert.equal(
     providerCompatibility("codex", "codex-cli 0.160.0", codexHelp).restriction,
     "read-only",
   );
   assert.equal(
-    providerCompatibility("codex", "codex-cli 0.159.0", codexHelp).available,
-    false,
-  );
-  assert.equal(
-    providerCompatibility("codex", "codex-cli 0.161.0", codexHelp).available,
-    false,
+    providerCompatibility("codex", "codex-cli 0.169.0", codexHelp).restriction,
+    "read-only",
   );
   assert.equal(
     providerCompatibility("codex", "codex-cli 0.160.0", "--json").available,
     false,
   );
+  for (const flag of codexHelp.split(" ")) {
+    assert.equal(
+      providerCompatibility(
+        "codex",
+        "codex-cli 0.169.0",
+        codexHelp.replace(flag, ""),
+      ).available,
+      false,
+      `Codex 0.169.0 must advertise ${flag}`,
+    );
+    assert.equal(
+      providerCompatibility(
+        "codex",
+        "codex-cli 1.0.0",
+        codexHelp.replace(flag, `${flag}-unsupported`),
+      ).available,
+      false,
+      `A similarly named option must not substitute for ${flag}`,
+    );
+  }
   assert.equal(
     providerCompatibility("claude", "2.1.300", claudeHelp).restriction,
     "no-tools",
@@ -235,6 +270,7 @@ test("CLI detection probes only version/help and removes its private directory",
     JSON.stringify(calls.map(({ args, output }) => ({ args, output }))),
   );
   assert.equal(result.providers[1].available, false);
+  assert.equal(result.providers[0].version, "codex-cli 0.169.0");
   assert.match(result.providers[1].reason, /not found/);
   assert.equal(
     result.providers.some((provider) => "launcher" in provider),
@@ -278,6 +314,7 @@ test("Codex content uses fixed read-only argv, stdin, bounded output and provide
   const topic = "--output=/outside ; $(command) @/private/document";
   const result = await host.generateAi(request({ prompt: topic }));
   assert.deepEqual(JSON.parse(result.text), deck);
+  assert.equal(result.version, "codex-cli 0.169.0");
   const call = calls.find((entry) => entry.args.includes("--output-schema"));
   assert.equal(call.options.shell, false);
   assert.equal(call.args.includes(topic), false);
@@ -298,6 +335,26 @@ test("Codex content uses fixed read-only argv, stdin, bounded output and provide
   assert.equal(call.input.includes("\\u0040/private/document"), true);
   await assert.rejects(access(call.options.cwd), { code: "ENOENT" });
   assert.deepEqual(await readdir(directory), ["fixture-cli.cjs"]);
+});
+
+test("the reviewed Codex 0.160 connection still generates drafts", async (t) => {
+  const { host } = await fixture(t, "normal", {
+    codexVersion: "codex-cli 0.160.0",
+  });
+  const result = await host.generateAi(request());
+  assert.equal(result.version, "codex-cli 0.160.0");
+  assert.deepEqual(JSON.parse(result.text), deck);
+});
+
+test("a Codex update with unchanged capabilities detects and generates drafts", async (t) => {
+  const { host } = await fixture(t, "normal", {
+    codexVersion: "codex-cli 1.0.0",
+  });
+  const { providers } = await host.detectAi();
+  assert.equal(providers[0].available, true);
+  const result = await host.generateAi(request());
+  assert.equal(result.version, "codex-cli 1.0.0");
+  assert.deepEqual(JSON.parse(result.text), deck);
 });
 
 test("Claude generation disables built-in tools, MCP, customizations and transcript persistence", async (t) => {

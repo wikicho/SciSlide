@@ -101,6 +101,58 @@
 .theme-chooser-intro {
   padding-top: 28px;
 }
+.theme-chooser-document-types {
+  display: inline-flex;
+  gap: 3px;
+  padding: 4px;
+  margin-bottom: 25px;
+  border: 1px solid #dfe6ea;
+  border-radius: 9px;
+  background: #edf1f4;
+}
+.theme-chooser-document-types button {
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: #6e7f8d;
+  background: transparent;
+  font-size: 11px;
+}
+.theme-chooser-document-types button[aria-pressed="true"] {
+  border-color: #dfe6ea;
+  color: var(--ui-ink);
+  background: #fff;
+  box-shadow: 0 1px 3px #142f420b;
+}
+.theme-chooser-poster-settings {
+  display: grid;
+  gap: 16px;
+  margin-top: 25px;
+}
+.theme-chooser-poster-settings label {
+  display: grid;
+  gap: 8px;
+  color: #586d7c;
+  font-size: 10px;
+  font-weight: 500;
+}
+.theme-chooser-poster-settings select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #dfe6ea;
+  border-radius: 7px;
+  color: #334d5c;
+  background: #fff;
+  font: inherit;
+  font-size: 11px;
+}
+.theme-chooser-poster-settings select:focus-visible {
+  outline: 3px solid var(--ui-accent);
+  outline-offset: 3px;
+}
+.theme-chooser-poster-settings select:disabled {
+  opacity: 0.55;
+}
 .theme-chooser-eyebrow,
 .theme-chooser-gallery-heading {
   font-size: 9px;
@@ -244,6 +296,9 @@
   width: 100%;
   height: 100%;
 }
+.theme-chooser-poster-grid {
+  align-items: start;
+}
 .theme-chooser-check {
   position: absolute;
   top: 10px;
@@ -355,6 +410,10 @@
   }
   .theme-chooser-intro {
     padding: 0;
+  }
+  .theme-chooser-poster-settings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 460px;
   }
   .theme-chooser-intro h1 {
     max-width: none;

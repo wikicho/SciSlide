@@ -385,6 +385,81 @@ describe("drawing editor gestures and history", () => {
     expect(await persist()).toEqual(duplicated);
   });
 
+  it("scales all members uniformly from a fixed top-left corner in one undoable gesture", async () => {
+    const first = rectangle(100, 100, 100, 80);
+    const second = rectangle(300, 200, 160, 100);
+    first.groupId = second.groupId = "resize-group";
+    const unrelated = rectangle(700, 500);
+    await render(blankDeck([first, second, unrelated]));
+    await pointer(objectElement(0), "pointerdown", 110, 110);
+    await pointer(window, "pointerup", 110, 110);
+    const handle = canvas().querySelector('[aria-label="Resize group"]')!;
+    expect(handle).not.toBeNull();
+    await pointer(handle, "pointerdown", 460, 300);
+    await pointer(window, "pointermove", 640, 400);
+    expect(await persist()).toEqual([first, second, unrelated]);
+    await pointer(window, "pointerup", 640, 400);
+    const [scaledFirst, scaledSecond, other] = await persist();
+    expect(scaledFirst).toMatchObject({
+      groupId: first.groupId,
+      transform: { x: 100, y: 100, width: 150, height: 120, rotation: 0 },
+    });
+    expect(scaledSecond).toMatchObject({
+      groupId: second.groupId,
+      transform: { x: 400, y: 250, width: 240, height: 150, rotation: 0 },
+    });
+    expect(other).toEqual(unrelated);
+    await click("Undo · Ctrl+Z");
+    expect(await persist()).toEqual([first, second, unrelated]);
+    expect(button("Undo · Ctrl+Z").disabled).toBe(true);
+  });
+
+  it("rotates all members around the group center and discards a cancelled preview", async () => {
+    const first = rectangle(100, 100, 100, 80);
+    const second = rectangle(300, 200, 160, 100);
+    first.groupId = second.groupId = "rotate-group";
+    await render(blankDeck([first, second]));
+    await pointer(objectElement(0), "pointerdown", 110, 110);
+    await pointer(window, "pointerup", 110, 110);
+    const handle = canvas().querySelector('[aria-label="Rotate group"]')!;
+    expect(handle).not.toBeNull();
+    const x = Number(handle.getAttribute("cx"));
+    const y = Number(handle.getAttribute("cy"));
+    const end = { x: 280 + 200 - y, y: 200 };
+    expect(x).toBe(280);
+    expect(y).toBeLessThan(200);
+
+    await pointer(handle, "pointerdown", x, y);
+    await pointer(window, "pointermove", end.x, end.y);
+    expect(objectElement(0).getAttribute("transform")).toContain("rotate(90 ");
+    await pointer(window, "pointercancel", end.x, end.y);
+    await pointer(window, "pointerup", end.x, end.y);
+    expect(await persist()).toEqual([first, second]);
+    expect(objectElement(0).getAttribute("transform")).toContain("rotate(0 ");
+    expect(button("Undo · Ctrl+Z").disabled).toBe(true);
+
+    await pointer(handle, "pointerdown", x, y);
+    await pointer(window, "pointermove", end.x, end.y);
+    await pointer(window, "pointerup", end.x, end.y);
+    const [rotatedFirst, rotatedSecond] = await persist();
+    expect(rotatedFirst.transform).toMatchObject({
+      width: 100,
+      height: 80,
+      rotation: 90,
+    });
+    expect(rotatedFirst.transform.x).toBeCloseTo(290);
+    expect(rotatedFirst.transform.y).toBeCloseTo(30);
+    expect(rotatedSecond.transform).toMatchObject({
+      width: 160,
+      height: 100,
+      rotation: 90,
+    });
+    expect(rotatedSecond.transform.x).toBeCloseTo(150);
+    expect(rotatedSecond.transform.y).toBeCloseTo(250);
+    await click("Undo · Ctrl+Z");
+    expect(await persist()).toEqual([first, second]);
+  });
+
   it("shows and applies an alignment guide, while Alt preserves the unsnapped position", async () => {
     const first = rectangle(100, 100, 100, 80);
     const target = rectangle(400, 400, 100, 80);

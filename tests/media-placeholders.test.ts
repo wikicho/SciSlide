@@ -2,11 +2,17 @@ import { describe, expect, it } from "vitest";
 import { createThemeDeck, createThemedSlide } from "../src/lib/deck-themes";
 import { cloneObjectsWithGroups } from "../src/lib/drawing";
 import {
+  createLayoutPlaceholder,
   fillMediaPlaceholder,
+  layoutPlaceholderPrompt,
   mediaPlaceholderCrop,
   selectedMediaPlaceholder,
 } from "../src/lib/media-placeholders";
 import type { FigureObject, ShapeObject, VideoObject } from "../src/lib/model";
+import {
+  captureUserSlideLayout,
+  instantiateUserSlideLayout,
+} from "../src/lib/user-layouts";
 
 function photoLayout() {
   return createThemedSlide(
@@ -214,5 +220,51 @@ describe("theme media placeholders", () => {
     )!;
     const [standaloneLabel] = cloneObjectsWithGroups([label]);
     expect(standaloneLabel.metadata.mediaPlaceholderFor).toBeUndefined();
+  });
+});
+
+describe("user layout placeholders", () => {
+  it("keeps user-authored slots independently editable across layout copies", () => {
+    const deck = createThemeDeck("navy");
+    const slide = deck.slides[0];
+    const title = createLayoutPlaceholder(deck, "title");
+    const text = createLayoutPlaceholder(deck, "text");
+    const photo = createLayoutPlaceholder(deck, "photo");
+    const video = createLayoutPlaceholder(deck, "video");
+    slide.objects = [title, text, photo, video];
+    const layout = captureUserSlideLayout(deck, slide, "Results");
+    const copied = instantiateUserSlideLayout(deck, slide.id, layout);
+    const [copiedTitle, copiedText, copiedPhoto, copiedVideo] = copied.objects;
+
+    expect(copiedTitle).toMatchObject({
+      type: "text",
+      text: "",
+      fontWeight: 700,
+    });
+    expect(copiedText).toMatchObject({
+      type: "text",
+      text: "",
+      fontWeight: 400,
+    });
+    expect(copiedTitle.id).not.toBe(title.id);
+    expect(layoutPlaceholderPrompt(copiedTitle)).toBe("Add a title");
+    expect(layoutPlaceholderPrompt(copiedText)).toBe("Add text");
+    expect(copiedPhoto.transform).toEqual(photo.transform);
+    expect(copiedVideo.transform).toEqual(video.transform);
+    expect(selectedMediaPlaceholder(copied, [copiedPhoto.id], "photo")).toBe(
+      copiedPhoto,
+    );
+    expect(selectedMediaPlaceholder(copied, [copiedVideo.id], "video")).toBe(
+      copiedVideo,
+    );
+
+    const figure = media("figure");
+    fillMediaPlaceholder(copied, copiedPhoto.id, figure);
+    expect(figure.transform).toEqual(photo.transform);
+    expect(figure.metadata).toEqual({});
+    expect(layout.snapshot.content.objects[2]).toMatchObject({
+      type: "shape",
+      metadata: { mediaPlaceholder: "photo" },
+    });
   });
 });

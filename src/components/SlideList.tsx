@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deck } from "../lib/model";
+import { isPosterDeck } from "../lib/poster";
 import { DeferredSlideScene } from "./DeferredSlideScene";
 
 type DropPosition = { slideId: string; edge: "before" | "after" };
@@ -32,6 +33,9 @@ export function SlideList({
     edge: "before" | "after",
   ) => void;
 }) {
+  const poster = isPosterDeck(deck);
+  const pageName = poster ? "Poster" : "Slide";
+  const untitled = poster ? "Untitled poster" : "Untitled slide";
   const list = useRef<HTMLDivElement>(null);
   const drag = useRef<SlideDrag | null>(null);
   const suppressClick = useRef(false);
@@ -197,7 +201,7 @@ export function SlideList({
       className="slide-list"
       ref={list}
       role="navigation"
-      aria-label="Slides"
+      aria-label={poster ? "Posters" : "Slides"}
     >
       {deck.slides.map((slide, index) => (
         <button
@@ -206,9 +210,9 @@ export function SlideList({
           data-slide-id={slide.id}
           disabled={disabled}
           data-reorderable={!disabled && deck.slides.length > 1}
-          aria-label={`Slide ${index + 1}: ${slide.title || "Untitled slide"}`}
+          aria-label={`${pageName} ${index + 1}: ${slide.title || untitled}`}
           aria-current={slide.id === activeSlideId ? "true" : undefined}
-          title={`Slide ${index + 1}: ${slide.title || "Untitled slide"} · Drag to reorder`}
+          title={`${pageName} ${index + 1}: ${slide.title || untitled} · Drag to reorder`}
           draggable={false}
           onDragStart={(event) => event.preventDefault()}
           onClick={(event) => {
@@ -247,9 +251,17 @@ export function SlideList({
             slideIndex={index}
             rootRef={list}
             className="thumbnail"
+            style={
+              poster
+                ? {
+                    aspectRatio: `${deck.slideSize.width} / ${deck.slideSize.height}`,
+                  }
+                : undefined
+            }
           />
           <span className="thumbnail-title">
-            {slide.title || "Untitled slide"}
+            {slide.title || untitled}
+            {slide.audienceUse && ` · ${slide.audienceUse === "backup" ? "Backup" : "Handout"}`}
           </span>
         </button>
       ))}

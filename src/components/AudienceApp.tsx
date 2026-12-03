@@ -1,9 +1,10 @@
 import { useEffect } from "react";
-import { SlideScene } from "./SlideScene";
+import { PlaybackScene } from "./PlaybackScene";
 import { usePresentationReceiver } from "./usePresentationReceiver";
 
 export function AudienceApp({ token }: { token: string }) {
-  const { deck, state, ended, send } = usePresentationReceiver(token);
+  const { deck, state, pointer, ink, ended, send } =
+    usePresentationReceiver(token);
   useEffect(() => {
     // Some browsers consume Escape themselves when leaving DOM fullscreen.
     let showingFullscreen =
@@ -35,13 +36,14 @@ export function AudienceApp({ token }: { token: string }) {
       }}
     >
       {!ended && deck && state && slideIndex >= 0 && (
-        <SlideScene
-          key={state.slideId}
+        <PlaybackScene
           deck={deck}
           slide={deck.slides[slideIndex]}
           slideIndex={slideIndex}
           presentationStep={state.step}
-          playback
+          skipTransition={state.skipTransition}
+          pointer={pointer}
+          ink={ink}
         />
       )}
     </main>
