@@ -5,6 +5,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App";
+import { readFigureFeynmanDiagram } from "../src/lib/feynman-diagram";
 import { createBlankSlide, createDemoDeck } from "../src/lib/model";
 import type { Asset, Deck, FigureObject } from "../src/lib/model";
 import {
@@ -231,6 +232,7 @@ describe("PDF and SVG figure import in the editor", () => {
     )!;
     await act(async () => insert.click());
     await click(label);
+    await act(() => vi.dynamicImportSettled());
   }
 
   function picker(replace = false) {
@@ -527,6 +529,117 @@ describe("PDF and SVG figure import in the editor", () => {
     ]);
     expect(edited.assets).toHaveLength(1);
     expect(atob(edited.assets[0].dataUrl.split(",")[1])).toContain("Adjust");
+    await click("Undo · Ctrl+Z");
+    expect(await persist()).toEqual(reopened);
+  });
+
+  it("builds a Feynman graph from a blank canvas and re-edits the source after reopening", async () => {
+    await renderBlankDeck();
+    await insertFigureType("Feynman diagram");
+    await settle(() => Boolean(host.querySelector(".feynman-dialog")));
+    function field(label: string) {
+      const control = [
+        ...host.querySelectorAll<HTMLLabelElement>('[role="dialog"] label'),
+      ].find(
+        (element) =>
+          (
+            element.querySelector("span")?.firstChild ?? element.firstChild
+          )?.textContent?.trim() === label,
+      )?.control;
+      if (
+        control instanceof HTMLInputElement ||
+        control instanceof HTMLSelectElement
+      )
+        return control;
+      throw new Error(`Missing Feynman diagram field: ${label}`);
+    }
+
+    await setField(field("Preset"), "blank");
+    await click("Load preset");
+    expect(button("Insert Feynman diagram").disabled).toBe(true);
+    await click("Add endpoint");
+    await click("Add vertex");
+    await click("Add particle line");
+    const endpoint = button("Point 1 on canvas");
+    const initialX = Number.parseFloat(endpoint.style.left);
+    await act(async () =>
+      endpoint.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowRight",
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+    expect(Number.parseFloat(endpoint.style.left)).toBeGreaterThan(initialX);
+    await setField(field("Particle type"), "gluon");
+    await setField(field("Arrow direction"), "reverse");
+    await setField(field("Particle label"), "g");
+    await setField(field("Momentum label"), "p₁");
+    await setField(field("Momentum arrow"), "forward");
+    await setField(field("Ink"), "light");
+    await click("Insert Feynman diagram");
+    await settle(() => !host.querySelector('[role="dialog"]'));
+
+    const inserted = await persist();
+    const [figure] = inserted.slides[0].objects;
+    const [asset] = inserted.assets;
+    const source = readFigureFeynmanDiagram(figure)!;
+    expect(source.ink).toBe("light");
+    expect(source.vertices.map(({ dot }) => dot)).toEqual([false, true]);
+    expect(source.vertices[0].x / 9).toBeGreaterThan(initialX);
+    expect(source.lines).toMatchObject([
+      {
+        kind: "gluon",
+        arrow: "reverse",
+        label: "g",
+        momentum: "p₁",
+        momentumArrow: "forward",
+      },
+    ]);
+    expect(new Set([source.lines[0].from, source.lines[0].to])).toEqual(
+      new Set(source.vertices.map(({ id }) => id)),
+    );
+    expect(asset.mime).toBe("image/svg+xml");
+    expect(host.querySelector(".slide-paper image")?.getAttribute("href")).toBe(
+      asset.dataUrl,
+    );
+
+    const reopened = await reopen(inserted);
+    expect(readFigureFeynmanDiagram(reopened.slides[0].objects[0])).toEqual(
+      source,
+    );
+    await click("Layers");
+    await click(`Select ${figure.name}`);
+    await click("Style");
+    await click("Edit Feynman diagram");
+    await settle(() => Boolean(host.querySelector(".feynman-dialog")));
+    expect(field("Ink").value).toBe("light");
+    expect(field("Particle type").value).toBe("gluon");
+    expect(field("Momentum label").value).toBe("p₁");
+    expect(field("Momentum arrow").value).toBe("forward");
+    await setField(field("Momentum label"), "k₂");
+    await setField(field("Momentum arrow"), "reverse");
+    await setField(
+      host.querySelector<HTMLInputElement>(
+        '[role="dialog"] input[type="range"]',
+      )!,
+      "80",
+    );
+    await click("Apply Feynman diagram changes");
+    await settle(() => !host.querySelector('[role="dialog"]'));
+
+    const edited = await persist();
+    const [after] = edited.slides[0].objects;
+    expect(after).toMatchObject({ id: figure.id, transform: figure.transform });
+    expect(readFigureFeynmanDiagram(after)?.lines[0]).toMatchObject({
+      arrow: "reverse",
+      momentum: "k₂",
+      momentumArrow: "reverse",
+      bend: 80,
+    });
+    expect(edited.assets).toHaveLength(1);
+    expect(edited.assets[0].dataUrl).not.toBe(reopened.assets[0].dataUrl);
     await click("Undo · Ctrl+Z");
     expect(await persist()).toEqual(reopened);
   });

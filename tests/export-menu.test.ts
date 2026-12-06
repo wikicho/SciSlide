@@ -41,7 +41,7 @@ describe("Export disclosure", () => {
     platform = "linux" as KeyboardPlatform,
     toolbar = false,
     dialog = false,
-  } = {}) {
+  }) {
     const [open, setOpen] = useState(false),
       [help, setHelp] = useState(false);
     changeOpen = setOpen;
@@ -196,6 +196,24 @@ describe("Export disclosure", () => {
     expect(panel().hidden).toBe(true);
     expect(summary.parentElement!.hasAttribute("open")).toBe(true);
     expect(exported).not.toHaveBeenCalled();
+  });
+
+  it("keeps the same document subscriptions across unrelated renders", () => {
+    render();
+    const add = vi.spyOn(document, "addEventListener");
+    const remove = vi.spyOn(document, "removeEventListener");
+    const eventTypes = ["pointerdown", "scislide:toolbar-menu-open"];
+    const menuCalls = (
+      calls: typeof add.mock.calls | typeof remove.mock.calls,
+    ) => calls.filter(([type]) => eventTypes.includes(type));
+    click(trigger());
+    render({ platform: "mac" });
+    render({ platform: "windows" });
+    expect(panel().hidden).toBe(false);
+    expect(menuCalls(add.mock.calls).map(([type]) => type)).toEqual(eventTypes);
+    expect(menuCalls(remove.mock.calls)).toHaveLength(0);
+    act(() => changeOpen(false));
+    expect(menuCalls(remove.mock.calls)).toEqual(menuCalls(add.mock.calls));
   });
 
   it("lets F1/F5 and modified shortcuts reach the application with a visible return target", () => {

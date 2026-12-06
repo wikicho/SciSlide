@@ -26,6 +26,8 @@ The built web app in `dist/` is the editor application; it is not a standalone H
 
 PowerPoint export preserves slide order, deck dimensions, object position/rotation and the final click-build state. Text and shapes remain editable in PowerPoint. Inline mathematics is split into editable prose and separate equation graphics. Standalone equations and scientific figures are also exported as graphics; equation graphics are not editable Office equations. Speaker notes are included.
 
+PowerPoint shows and numbers the main sequence. Backup and handout-only slides remain in the file as hidden slides. Fade and Push export as PowerPoint transitions with their configured duration. Object motion uses PowerPoint's Morph matching, with Fade as the fallback for viewers without Morph support.
+
 PPTX references editable body-text fonts without embedding them. Install those fonts on the computer opening the presentation to avoid substitution and text-layout changes. Validated fonts already embedded inside an imported SVG figure remain inside that figure's SVG graphic. Native PowerPoint text uses regular or bold weights: SciSlide weights 400/500 export as regular and 600/700 as bold. Equation and figure graphics include a raster fallback for viewers without SVG support. Videos become labeled static placeholders, and click builds do not become PowerPoint animations. Keep the native `.scislide` source to preserve SciSlide-specific editing settings across saves.
 
 ## What PDF and SVG preserve
@@ -62,7 +64,7 @@ Advance with the navigation controls, right arrow or Space. SciSlide reveals the
 
 Set the incoming slide's **Format → Document → Slide transition** to **Fade**, **Push**, or **Object motion**. Each offers a 100–2000 ms duration. Push also offers four directions. Object motion animates matching objects between slides. Duplicate a slide to link its objects, or set the same **Motion link** on separate objects in **Format → Arrange**. Holding an arrow key advances immediately. SciSlide follows the system's reduced-motion preference.
 
-Use **Format → Document → Slide use** to assign **Main**, **Backup**, or **Handout only**. Sequential navigation follows the main slides. Open a backup slide from the playback controls, then choose **Return to main** to resume the original reveal step. Select **Export handout pages in PDF** to include main and handout-only slides in document order.
+Use **Format → Document → Slide use** to assign **Main**, **Backup**, or **Handout only**. Sequential navigation and live page numbering follow the main slides. Open a backup slide from the playback controls, then choose **Return to main** to resume the original reveal step. Select **Export handout pages in PDF** to include and number main and handout-only slides in document order. The **First numbered slide** setting still refers to its position in the editor.
 
 An object's **APPEARANCE STEPS** setting supports:
 

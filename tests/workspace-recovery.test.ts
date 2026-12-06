@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDemoDeck } from "../src/lib/model";
 import type { Deck } from "../src/lib/model";
 import { saveRecovery } from "../src/lib/persistence";
+import {
+  deleteDocumentRecovery,
+  loadDocumentRecovery,
+  saveDocumentRecovery,
+} from "../src/lib/recovery-history";
 import {
   clearWorkspaceRecovery,
   loadWorkspaceRecovery,
@@ -15,98 +21,7 @@ import type {
   RecoveredEquationDraft,
 } from "../src/lib/workspace-recovery";
 
-/** Minimal transactional test database: writes become visible only on commit. */
-function testIndexedDB() {
-  const state: {
-    value?: unknown;
-    windows: Map<string, unknown>;
-    failNextWrite: boolean;
-    failNextRead: boolean;
-  } = {
-    windows: new Map(),
-    failNextWrite: false,
-    failNextRead: false,
-  };
-  const database = {
-    objectStoreNames: { contains: () => true },
-    createObjectStore: () => undefined,
-    close: () => undefined,
-    transaction: (_store: string, mode: string) => {
-      let pending: unknown;
-      let record = "workspace";
-      let deleted = false;
-      let request: { result?: unknown; onsuccess?: () => void } | undefined;
-      const transaction = {
-        error: null as DOMException | null,
-        oncomplete: undefined as (() => void) | undefined,
-        onabort: undefined as (() => void) | undefined,
-        onerror: undefined as (() => void) | undefined,
-        objectStore: () => ({
-          get: (key: string) => {
-            record = key;
-            request = {};
-            return request;
-          },
-          put: (value: unknown, key: string) => {
-            record = key;
-            pending = structuredClone(value);
-            request = {};
-            return request;
-          },
-          delete: (key: string) => {
-            record = key;
-            deleted = true;
-          },
-        }),
-      };
-      queueMicrotask(() => {
-        if (request) {
-          const value =
-            record === "workspace" ? state.value : state.windows.get(record);
-          request.result =
-            value === undefined ? undefined : structuredClone(value);
-          request.onsuccess?.();
-        }
-        queueMicrotask(() => {
-          if (mode === "readonly" && state.failNextRead) {
-            state.failNextRead = false;
-            transaction.error = new DOMException(
-              "Read unavailable",
-              "UnknownError",
-            );
-            transaction.onabort?.();
-          } else if (mode === "readwrite" && state.failNextWrite) {
-            state.failNextWrite = false;
-            transaction.error = new DOMException(
-              "Quota exceeded",
-              "QuotaExceededError",
-            );
-            transaction.onabort?.();
-          } else {
-            if (mode === "readwrite") {
-              if (record === "workspace") state.value = pending;
-              else if (deleted) state.windows.delete(record);
-              else state.windows.set(record, pending);
-            }
-            transaction.oncomplete?.();
-          }
-        });
-      });
-      return transaction;
-    },
-  };
-  const factory = {
-    open: () => {
-      const request = {
-        result: database,
-        onsuccess: undefined as (() => void) | undefined,
-      };
-      queueMicrotask(() => request.onsuccess?.());
-      return request;
-    },
-  };
-  return { factory: factory as unknown as IDBFactory, state };
-}
+import { testRecoveryIndexedDB as testIndexedDB } from "./recovery-idb-mock";
 
 function unappliedDraft(deck: Deck): RecoveredEquationDraft {
   const slide = deck.slides.find((slide) =>
@@ -165,6 +80,59 @@ describe("complete workspace recovery", () => {
       "Second window",
     );
     expect(await loadWorkspaceRecovery("window-three")).toBeNull();
+  });
+
+  it("shares hashed media across workspace and history until the last recovery releases it", async () => {
+    const mock = testIndexedDB();
+    vi.stubGlobal("indexedDB", mock.factory);
+    const deck = createDemoDeck();
+    for (const slide of deck.slides)
+      slide.objects = slide.objects.filter(
+        (object) => object.type !== "figure",
+      );
+    deck.assets = [
+      {
+        id: "shared-video",
+        name: "shared.mp4",
+        mime: "video/mp4",
+        width: 640,
+        height: 480,
+        dataUrl: "data:video/mp4;base64,AAEC",
+      },
+    ];
+    const media = mock.canonical.get("media")!;
+    const digest = createHash("sha256")
+      .update(Uint8Array.of(0, 1, 2))
+      .digest("hex");
+    await saveWorkspaceRecovery(deck, [], "window-one");
+    await saveWorkspaceRecovery(deck, [], "window-two");
+    await saveDocumentRecovery("history", deck);
+    expect([...media.keys()]).toEqual([digest]);
+    const body = media.get(digest);
+    expect(
+      JSON.stringify(mock.canonical.get("history")!.get("documents")),
+    ).not.toContain(deck.assets[0].dataUrl);
+    await saveWorkspaceRecovery(
+      { ...deck, title: "Renamed" },
+      [],
+      "window-one",
+    );
+    expect(media.get(digest)).toBe(body);
+
+    media.delete(digest);
+    await expect(loadWorkspaceRecovery("window-one")).rejects.toThrow(
+      /recovery could not be read/i,
+    );
+    await saveWorkspaceRecovery(deck, [], "window-one");
+    expect([...media.keys()]).toEqual([digest]);
+    await clearWorkspaceRecovery("window-one");
+    await clearWorkspaceRecovery("window-two");
+    expect((await loadDocumentRecovery("history"))?.deck.assets).toEqual(
+      deck.assets,
+    );
+    expect(media.size).toBe(1);
+    await deleteDocumentRecovery("history");
+    expect(media.size).toBe(0);
   });
 
   it("isolates fallback recovery and does not hydrate new windows from legacy recovery", async () => {

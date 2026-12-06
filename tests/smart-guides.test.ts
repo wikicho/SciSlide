@@ -11,7 +11,10 @@ const box = (x: number, y: number, width: number, height: number): Bounds => ({
   height,
 });
 const measurements = (guides: SmartGuide[], kind: "spacing" | "size") =>
-  guides.filter((guide) => guide.kind === kind);
+  guides.filter(
+    (guide): guide is Extract<SmartGuide, { kind: "spacing" | "size" }> =>
+      guide.kind === kind,
+  );
 
 describe("bounded alignment guides", () => {
   it("aligns unequal-width centers and identifies the two objects' extent", () => {

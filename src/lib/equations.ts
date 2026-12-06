@@ -1,5 +1,23 @@
-export type EquationFontId =
-  "mathjax-stix2" | "mathjax-fira" | "mathjax-modern";
+import {
+  mathJaxErrorMessage,
+  MAX_SOURCE_LENGTH,
+  PLAIN_COLOR,
+} from "./mathjax-protocol";
+import type {
+  EquationFontId,
+  MathJaxConversion,
+  PreparedEquation,
+  RenderedEquation,
+} from "./mathjax-protocol";
+
+export { MAX_SOURCE_LENGTH, PLAIN_COLOR } from "./mathjax-protocol";
+export type {
+  EquationFontId,
+  PreparedEquation,
+  RenderedEquation,
+} from "./mathjax-protocol";
+
+declare const __SCISLIDE_HEADLESS__: boolean;
 
 export const FONT_OPTIONS: ReadonlyArray<{
   id: EquationFontId;
@@ -194,11 +212,6 @@ const PACKAGE_ALIASES: Readonly<Record<string, string>> = {
   physics: "physics",
 };
 
-export interface PreparedEquation {
-  source: string;
-  packages: string[];
-}
-
 function skipPrefixTrivia(source: string, from: number): number {
   let cursor = from;
   while (cursor < source.length) {
@@ -258,36 +271,14 @@ function prepareEquation(latex: string): PreparedEquation {
   return { source, packages: [...packages] };
 }
 
-export interface RenderedEquation {
-  svg: string;
-  width: number;
-  height: number;
-  /** Logical pixels from the SVG's top edge to its mathematical baseline. */
-  baseline?: number;
-  /** The selected math font's lowercase x-height at the requested font size. */
-  xHeight?: number;
-  /** Unicode code points rendered with bundled STIX paths when the chosen font lacks them. */
-  fallbackGlyphs?: number[];
-}
-
-export const MAX_SOURCE_LENGTH = 12_000;
 const CACHE_ENTRIES = 160;
 const CACHE_CHARACTERS = 4_000_000;
-export const PLAIN_COLOR =
-  /^(?:#[\da-f]{3,4}|#[\da-f]{6}|#[\da-f]{8}|[a-z]+|(?:rgb|hsl)a?\([\d.,%\s+-]+\))$/i;
 const cache = new Map<string, RenderedEquation>();
 // Only active requests live here; failures must remain retryable. Bound this
 // map separately from the queue so large decks cannot retain an extra key map.
 const pending = new Map<string, Promise<RenderedEquation>>();
 let cacheCharacters = 0;
 let renderQueue: Promise<unknown> = Promise.resolve();
-
-function errorMessage(error: unknown): string {
-  // MathJax TexError is a structured object rather than an Error subclass.
-  if (typeof error === "object" && error !== null && "message" in error)
-    return String(error.message);
-  return String(error);
-}
 
 function validateInputs(
   latex: string,
@@ -339,6 +330,20 @@ function copyRendered(rendered: RenderedEquation): RenderedEquation {
   };
 }
 
+async function convertEquation(args: MathJaxConversion) {
+  // The CLI build folds away the browser worker branch and its module URL.
+  if (
+    (typeof __SCISLIDE_HEADLESS__ === "undefined" || !__SCISLIDE_HEADLESS__) &&
+    typeof Worker === "function"
+  ) {
+    const { convertInWorker } = await import("./mathjax-worker-client");
+    const result = await convertInWorker(args);
+    if (result) return result;
+  }
+  const { convert } = await import("./mathjax-engine");
+  return convert(...args);
+}
+
 /** Render locally bundled vector mathematics with intrinsic logical-pixel bounds. */
 export function renderEquation(
   latex: string,
@@ -368,19 +373,18 @@ export function renderEquation(
     const existing = cache.get(key);
     if (existing) return existing;
     try {
-      const { convert } = await import("./mathjax-engine");
-      const rendered = await convert(
+      const rendered = await convertEquation([
         latex,
         prepared,
         fontSetId,
         fontSize,
         color,
         displayMode,
-      );
+      ]);
       remember(key, rendered);
       return rendered;
     } catch (error) {
-      throw new Error(errorMessage(error));
+      throw new Error(mathJaxErrorMessage(error));
     }
   });
   if (pending.size < CACHE_ENTRIES) {

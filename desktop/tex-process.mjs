@@ -20,6 +20,7 @@ export function runTexProcess(
     });
     if (job) job.child = child;
     let output = "";
+    let stdout = "";
     let bytes = 0;
     let failure;
     let exited = false;
@@ -75,13 +76,17 @@ export function runTexProcess(
       memoryProbe?.kill();
     };
     child.once("exit", stopMonitoring);
-    const collect = (chunk) => {
+    const collect = (chunk, isStdout = false) => {
       bytes += chunk.length;
       if (bytes > MAX_OUTPUT_BYTES)
         stop(new Error("Local LaTeX produced too much diagnostic output."));
-      else output += chunk.toString("utf8");
+      else {
+        const text = chunk.toString("utf8");
+        output += text;
+        if (isStdout) stdout += text;
+      }
     };
-    child.stdout.on("data", collect);
+    child.stdout.on("data", (chunk) => collect(chunk, true));
     child.stderr.on("data", collect);
     child.once("error", (error) => {
       clearTimeout(timer);
@@ -97,7 +102,7 @@ export function runTexProcess(
       else if (job?.cancelled)
         reject(new Error("Local LaTeX compilation was cancelled."));
       else if (failure) reject(failure);
-      else resolve({ code, signal, output });
+      else resolve({ code, signal, output, stdout });
     });
   });
 }

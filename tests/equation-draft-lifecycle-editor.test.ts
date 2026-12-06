@@ -248,18 +248,6 @@ describe("equation draft lifecycle across object and slide deletion", () => {
       `[aria-label='${label}']`,
     )!;
   }
-  async function input(label: string, value: string) {
-    const element = field(label);
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(
-        element instanceof HTMLTextAreaElement
-          ? HTMLTextAreaElement.prototype
-          : HTMLInputElement.prototype,
-        "value",
-      )!.set!.call(element, value);
-      element.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  }
   async function click(label: string) {
     const target = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
       (button) =>

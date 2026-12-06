@@ -118,3 +118,21 @@
     display: none;
   }
 }
+.presentation-toast {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #fff;
+  color: #26394c;
+  padding: 12px 18px;
+  border-radius: 6px;
+  z-index: 3;
+}
+.presenter-link {
+  color: inherit;
+  border: 1px solid #ffffff35;
+  border-radius: 5px;
+  padding: 6px 10px;
+  text-decoration: none;
+}

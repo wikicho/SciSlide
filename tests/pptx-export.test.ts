@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import JSZip from "jszip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderSlideSvg } from "../src/lib/export";
 import { exportDeckPptx } from "../src/lib/export-pptx";
+import {
+  createFeynmanPreset,
+  renderFeynmanSvg,
+} from "../src/lib/feynman-diagram";
 import {
   DEFAULT_PAGE_NUMBERS,
   type AnySlideObject,
@@ -10,8 +15,10 @@ import {
   type EquationObject,
   type FigureObject,
   type ShapeObject,
+  type SlideTransition,
   type TextObject,
 } from "../src/lib/model";
+import { importFigure } from "../src/lib/persistence";
 
 // Use the real converter's ESM entry; its UMD entry expects a browser-global
 // jsPDF when shared export scene helpers are imported under jsdom.
@@ -20,6 +27,9 @@ vi.mock("svg2pdf.js", () => import("svg2pdf.js/dist/svg2pdf.es.js"));
 const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const P = "http://schemas.openxmlformats.org/presentationml/2006/main";
 const R = "http://schemas.openxmlformats.org/package/2006/relationships";
+const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main";
+const P159 = "http://schemas.microsoft.com/office/powerpoint/2015/09/main";
 const EMU_PER_PX = 9525;
 // A real, self-contained PNG lets PptxGenJS create its ordinary image package.
 const PNG =
@@ -496,6 +506,120 @@ describe("PowerPoint export packages", () => {
     expect(nativeTexts(await xml(zip, "ppt/slides/slide2.xml"))).toContain(
       "8 / 8",
     );
+  });
+
+  it("keeps backup and handout slides with notes but hides them from the numbered slideshow", async () => {
+    const source = deck([]);
+    source.pageNumbers = {
+      ...DEFAULT_PAGE_NUMBERS,
+      enabled: true,
+      hideFirst: false,
+      startAt: 4,
+      format: "number-total",
+    };
+    const pages = [
+      { title: "Opening", role: undefined, number: "4 / 5" },
+      { title: "Extra data", role: "backup" },
+      { title: "Handout derivation", role: "handout" },
+      { title: "Conclusion", role: undefined, number: "5 / 5" },
+    ] as const;
+    source.slides = pages.map(({ title, role }, index) => ({
+      ...source.slides[0],
+      id: `presentation-page-${index + 1}`,
+      title,
+      audienceUse: role,
+      notes: `Notes for ${title}`,
+      objects: [text({ text: title })],
+    }));
+    const zip = await exported(source);
+    expect(
+      all(await xml(zip, "ppt/presentation.xml"), P, "sldId"),
+    ).toHaveLength(pages.length);
+    for (const [index, page] of pages.entries()) {
+      const slide = await xml(zip, `ppt/slides/slide${index + 1}.xml`);
+      expect(slide.documentElement.getAttribute("show")).toBe(
+        page.role ? "0" : null,
+      );
+      expect(nativeTexts(slide)).toEqual(
+        "number" in page ? [page.title, page.number] : [page.title],
+      );
+      const notes = await xml(
+        zip,
+        `ppt/notesSlides/notesSlide${index + 1}.xml`,
+      );
+      expect(
+        all(notes, A, "t")
+          .map((run) => run.textContent)
+          .join(" "),
+      ).toContain(`Notes for ${page.title}`);
+    }
+  });
+
+  it("preserves timed Fade, directional Push, and native Morph with compatible fallbacks", async () => {
+    const source = deck([]);
+    const transitions = [
+      { effect: "fade", direction: "left", durationMs: 260 },
+      { effect: "push", direction: "left", durationMs: 615 },
+      { effect: "push", direction: "right", durationMs: 710 },
+      { effect: "push", direction: "up", durationMs: 975 },
+      { effect: "push", direction: "down", durationMs: 1200 },
+      { effect: "morph", direction: "left", durationMs: 1850 },
+    ] satisfies SlideTransition[];
+    const expectedDirections = [null, "l", "r", "u", "d", null];
+    source.slides.push(
+      ...transitions.map((transition, index) => ({
+        ...source.slides[0],
+        id: `transition-page-${index + 2}`,
+        transition,
+      })),
+    );
+    const before = structuredClone(source);
+    const zip = await exported(source);
+    const cut = await xml(zip, "ppt/slides/slide1.xml");
+    expect(all(cut, P, "transition")).toHaveLength(0);
+    expect(all(cut, MC, "AlternateContent")).toHaveLength(0);
+    for (const [index, expected] of transitions.entries()) {
+      const slide = await xml(zip, `ppt/slides/slide${index + 2}.xml`);
+      const blocks = all(slide, MC, "AlternateContent");
+      expect(blocks).toHaveLength(1);
+      const [alternatives] = blocks;
+      expect(alternatives.parentElement).toBe(slide.documentElement);
+      const [choice] = all(alternatives, MC, "Choice");
+      const required = choice
+        .getAttribute("Requires")!
+        .split(/\s+/)
+        .map((prefix) => choice.lookupNamespaceURI(prefix));
+      expect(required).toContain(expected.effect === "morph" ? P159 : P14);
+      const [preferred] = all(choice, P, "transition");
+      const [fallback] = all(
+        all(alternatives, MC, "Fallback")[0],
+        P,
+        "transition",
+      );
+      expect(preferred.getAttributeNS(P14, "dur")).toBe(
+        String(expected.durationMs),
+      );
+      expect(fallback.hasAttributeNS(P14, "dur")).toBe(false);
+      expect(["fast", "med", "slow"]).toContain(fallback.getAttribute("spd"));
+      for (const transition of [preferred, fallback]) {
+        expect(transition.hasAttribute("advTm")).toBe(false);
+        expect(["0", "false"]).not.toContain(
+          transition.getAttribute("advClick"),
+        );
+      }
+      if (expected.effect === "morph") {
+        const [morph] = all(preferred, P159, "morph");
+        expect(morph.getAttribute("option")).toBe("byObject");
+        expect(all(fallback, P159, "morph")).toHaveLength(0);
+        expect(all(fallback, P, "fade")).toHaveLength(1);
+      } else {
+        for (const transition of [preferred, fallback]) {
+          const [effect] = all(transition, P, expected.effect);
+          expect(effect.getAttribute("dir")).toBe(expectedDirections[index]);
+        }
+      }
+    }
+    expect(source).toEqual(before);
   });
 
   it("converts CSS paints to native RGB and combines paint alpha with object opacity", async () => {
@@ -1005,5 +1129,46 @@ describe("PowerPoint export packages", () => {
         ]),
       ),
     ).rejects.toThrow(/Uncompiled formula/);
+  });
+
+  it("preserves outlined labels and particle-line vectors in SVG and PowerPoint", async () => {
+    const diagram = createFeynmanPreset("annihilation");
+    const line = diagram.lines[0];
+    line.momentum = "p₁";
+    line.momentumArrow = "forward";
+    const asset = await importFigure(
+      new File([renderFeynmanSvg(diagram)], "scattering.svg", {
+        type: "image/svg+xml",
+      }),
+    );
+    const source = deck([
+      figure({
+        name: "Annihilation diagram",
+        alt: "Annihilation diagram",
+        assetId: asset.id,
+        metadata: { feynmanDiagram: diagram },
+      }),
+    ]);
+    source.assets = [asset];
+    const svg = await renderSlideSvg(source, source.slides[0], 0);
+    const vectors = svg.querySelector("[data-figure-viewport]")!;
+    const zip = await exported(source);
+    const mediaPath = Object.keys(zip.files).find((path) =>
+      /^ppt\/media\/.*\.svg$/i.test(path),
+    );
+    expect(mediaPath).toBeDefined();
+    const media = (await xml(zip, mediaPath!)).documentElement;
+    for (const scene of [vectors, media]) {
+      expect(
+        scene.querySelectorAll("[data-feynman-line] path[stroke]"),
+      ).toHaveLength(diagram.lines.length);
+      expect(
+        scene.querySelector(`[data-feynman-momentum="${line.id}"]`),
+      ).not.toBeNull();
+      expect(scene.querySelectorAll("path").length).toBeGreaterThan(
+        diagram.lines.length,
+      );
+      expect(scene.querySelector("image, text")).toBeNull();
+    }
   });
 });

@@ -1,5 +1,14 @@
 import { jsonMediaByteLength } from "./json-media-size";
 import type { Deck } from "./model";
+import {
+  HISTORY_STORE,
+  mutateIndexedRecovery,
+  openRecoveryDatabase,
+  readIndexedRecovery,
+  readLegacyIndexedHistory,
+  retireLegacyIndexedHistory,
+} from "./recovery-indexed";
+import type { IndexedRecovery } from "./recovery-indexed";
 import { validateWorkspaceRecovery } from "./workspace-recovery";
 import type {
   RecoveryContext,
@@ -18,11 +27,10 @@ export const RECOVERY_HISTORY_DELETION_PREFIX =
 export const MAX_DOCUMENT_RECOVERIES = 10;
 export const MAX_DOCUMENT_RECOVERY_BYTES = 100 * 1024 * 1024;
 const MAX_STORED_BYTES = MAX_DOCUMENT_RECOVERY_BYTES + 4 * 1024 * 1024;
-const STORE = "history";
 const RECORD = "documents";
 class HistoryCapacityError extends Error {}
 const capacityMessage =
-  "복구 기록은 최대 10개, 합계 100 MiB까지 보관할 수 있습니다. 기존 기록을 직접 삭제하거나 파일로 저장한 뒤 다시 시도해주세요.";
+  "Recovery history can hold up to 10 records and 100 MiB in total. Remove a record or save a SciSlide file, then try again.";
 
 export interface DocumentRecoverySummary {
   id: string;
@@ -74,7 +82,7 @@ function validateId(value: unknown): string {
     typeof value !== "string" ||
     !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(value)
   )
-    throw new Error("복구 기록 ID가 올바르지 않습니다.");
+    throw new Error("Invalid recovery history ID.");
   return value;
 }
 function date(value: unknown): string {
@@ -110,7 +118,11 @@ function empty(): Snapshot {
 function failed(error: unknown, unknownBytes = 0): Snapshot {
   return { ...empty(), writable: false, unavailable: 1, unknownBytes, error };
 }
-function parseSnapshot(value: unknown, deletions = false): Snapshot {
+function parseSnapshot(
+  value: unknown,
+  deletions = false,
+  storedValue = value,
+): Snapshot {
   if (value === undefined) return empty();
   let bytes = 0;
   try {
@@ -120,7 +132,8 @@ function parseSnapshot(value: unknown, deletions = false): Snapshot {
     if (raw.version !== 1 || !Array.isArray(raw.records))
       throw new Error("Recovery history format is invalid.");
     const snapshot = empty();
-    for (const entry of raw.records) {
+    const storedRecords = (storedValue as StoredHistory).records;
+    for (const [index, entry] of raw.records.entries()) {
       let id: string | undefined;
       try {
         if (!entry || typeof entry !== "object" || Array.isArray(entry))
@@ -150,7 +163,12 @@ function parseSnapshot(value: unknown, deletions = false): Snapshot {
         } catch {
           /* An unserializable IDB record must not hide its valid siblings. */
         }
-        snapshot.opaque.push({ value: entry, id, bytes: size, key });
+        snapshot.opaque.push({
+          value: storedRecords[index],
+          id,
+          bytes: size,
+          key,
+        });
       }
     }
     return snapshot;
@@ -178,80 +196,35 @@ function localSnapshot(key: string, deletions = false): Snapshot {
     return failed(error);
   }
 }
-async function openDatabase(): Promise<IDBDatabase | null> {
-  if (!globalThis.indexedDB) return null;
-  return new Promise((resolve, reject) => {
-    let request: IDBOpenDBRequest;
-    let blocked = false;
-    try {
-      request = indexedDB.open(RECOVERY_HISTORY_DATABASE, 1);
-    } catch (error) {
-      reject(error);
-      return;
-    }
-    request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(STORE))
-        request.result.createObjectStore(STORE);
-    };
-    request.onsuccess = () => {
-      if (blocked) request.result.close();
-      else resolve(request.result);
-    };
-    request.onerror = () =>
-      reject(
-        request.error ?? new Error("Recovery history could not be opened."),
-      );
-    request.onblocked = () => {
-      blocked = true;
-      reject(new Error("Recovery history is blocked by another window."));
-    };
-  });
+async function parseIndexed(snapshot: IndexedRecovery): Promise<{
+  indexed: Snapshot;
+  legacy?: StoredHistory;
+}> {
+  if (snapshot.exists)
+    return { indexed: parseSnapshot(snapshot.value, false, snapshot.raw) };
+  const value = await readLegacyIndexedHistory(
+    RECOVERY_HISTORY_DATABASE,
+    RECORD,
+  );
+  const indexed = parseSnapshot(value);
+  const raw = value as StoredHistory | undefined;
+  const legacy =
+    raw &&
+    indexed.writable &&
+    !indexed.opaque.length &&
+    indexed.records.size === raw.records.length
+      ? raw
+      : undefined;
+  return { indexed, legacy };
 }
-function readIndexed(database: IDBDatabase): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction(STORE, "readonly");
-    const request = transaction.objectStore(STORE).get(RECORD);
-    transaction.oncomplete = () => resolve(request.result);
-    transaction.onabort = transaction.onerror = () =>
-      reject(
-        transaction.error ?? new Error("Recovery history could not be read."),
-      );
-  });
-}
-/** The read and merge stay inside one readwrite transaction, including across windows. */
-function mutateIndexed(
-  database: IDBDatabase,
-  update: (current: Snapshot) => StoredHistory,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction(STORE, "readwrite");
-    const store = transaction.objectStore(STORE);
-    const request = store.get(RECORD);
-    let prepared = false;
-    let failure: unknown;
-    request.onsuccess = () => {
-      try {
-        const snapshot = parseSnapshot(request.result);
-        store.put(update(snapshot), RECORD);
-        prepared = true;
-      } catch (error) {
-        failure = error;
-        transaction.abort();
-      }
-    };
-    transaction.oncomplete = () =>
-      prepared
-        ? resolve()
-        : reject(
-            new Error("Recovery history transaction did not write a snapshot."),
-          );
-    transaction.onabort = transaction.onerror = () =>
-      reject(
-        failure ??
-          transaction.error ??
-          new Error("Recovery history could not be saved."),
-      );
-  });
+
+async function retireMigratedHistory(legacy: StoredHistory | undefined) {
+  if (!legacy) return;
+  try {
+    await retireLegacyIndexedHistory(RECOVERY_HISTORY_DATABASE, RECORD, legacy);
+  } catch {
+    // Canonical data is already durable. A legacy copy can safely stay behind.
+  }
 }
 function mergeSnapshots(snapshots: Snapshot[]): Snapshot {
   const merged = empty();
@@ -312,9 +285,11 @@ async function context(readPrimary = true): Promise<Context> {
   let database: IDBDatabase | null = null;
   let indexed = empty();
   try {
-    database = await openDatabase();
+    database = await openRecoveryDatabase();
     if (database && readPrimary)
-      indexed = parseSnapshot(await readIndexed(database));
+      ({ indexed } = await parseIndexed(
+        await readIndexedRecovery(database, HISTORY_STORE, RECORD),
+      ));
   } catch (error) {
     indexed = failed(error);
   }
@@ -468,15 +443,27 @@ export function saveDocumentRecovery(
       const errors: unknown[] = [];
       if (ctx.database && ctx.indexed.writable) {
         try {
-          await mutateIndexed(ctx.database, (indexed) => {
-            latest = { ...ctx, indexed, ...localRecords() };
-            if (!indexed.writable) throw indexed.error;
-            const { records } = combined(latest);
-            recovery.savedAt = nextTimestamp(latest);
-            records.set(id, { id, savedAt: recovery.savedAt, recovery });
-            assertCapacity(latest, records);
-            return stored(indexed, records);
-          });
+          let migrated: StoredHistory | undefined;
+          await mutateIndexedRecovery(
+            ctx.database,
+            HISTORY_STORE,
+            RECORD,
+            async (current) => {
+              const { indexed, legacy } = await parseIndexed(current);
+              migrated = legacy;
+              latest = { ...ctx, indexed, ...localRecords() };
+              if (!indexed.writable) throw indexed.error;
+              const { records } = combined(latest);
+              recovery.savedAt = nextTimestamp(latest);
+              records.set(id, { id, savedAt: recovery.savedAt, recovery });
+              assertCapacity(latest, records);
+              return {
+                value: stored(indexed, records),
+                validatedRecords: records.size,
+              };
+            },
+          );
+          await retireMigratedHistory(migrated);
           return "indexeddb";
         } catch (error) {
           if (error instanceof HistoryCapacityError) throw error;
@@ -500,7 +487,7 @@ export function saveDocumentRecovery(
         errors.push(error);
       }
       throw new Error(
-        "복구 기록을 저장하지 못했습니다. 기존 기록은 유지됩니다. 저장 공간을 확인하거나 파일로 저장해주세요.",
+        "Couldn't save the recovery record. Existing records are intact. Check available storage or save a SciSlide file.",
         { cause: new AggregateError(errors) },
       );
     } finally {
@@ -541,7 +528,7 @@ function persistLocalDeletion(id: string, tombstone: HistoryRecord) {
       if (!compactLocalDeleted(id, tombstone)) throw error;
     } catch {
       throw new Error(
-        "삭제 기록을 저장하지 못해 기존 복구 기록을 유지했습니다.",
+        "Couldn't record the deletion. The recovery record is still available.",
         { cause: error },
       );
     }
@@ -577,15 +564,27 @@ export function deleteDocumentRecovery(id: string): Promise<void> {
       persistLocalDeletion(id, tombstone);
       if (ctx.database && ctx.indexed.writable) {
         try {
-          await mutateIndexed(ctx.database, (indexed) => {
-            const latest = { ...ctx, indexed, ...localRecords() };
-            if (!indexed.writable) throw indexed.error;
-            const { records } = combined(latest);
-            tombstone = { id, savedAt: nextTimestamp(latest), deleted: true };
-            persistLocalDeletion(id, tombstone);
-            records.set(id, tombstone);
-            return stored(indexed, records);
-          });
+          let migrated: StoredHistory | undefined;
+          await mutateIndexedRecovery(
+            ctx.database,
+            HISTORY_STORE,
+            RECORD,
+            async (current) => {
+              const { indexed, legacy } = await parseIndexed(current);
+              migrated = legacy;
+              const latest = { ...ctx, indexed, ...localRecords() };
+              if (!indexed.writable) throw indexed.error;
+              const { records } = combined(latest);
+              tombstone = { id, savedAt: nextTimestamp(latest), deleted: true };
+              persistLocalDeletion(id, tombstone);
+              records.set(id, tombstone);
+              return {
+                value: stored(indexed, records),
+                validatedRecords: records.size,
+              };
+            },
+          );
+          await retireMigratedHistory(migrated);
         } catch {
           /* The durable per-session deletion key already hides stale replicas. */
         }

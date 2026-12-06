@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PDFPageProxy } from "pdfjs-dist";
 import { isPdfFigure, openPdfFigure } from "../src/lib/pdf-figure";
 import { MAX_FIGURE_BYTES } from "../src/lib/persistence";
 
@@ -38,7 +39,7 @@ function harness(width = 612, height = 792, pageCount = 3) {
       width: width * scale,
       height: height * scale,
     })),
-    render: vi.fn(() => render),
+    render: vi.fn((_options: Parameters<PDFPageProxy["render"]>[0]) => render),
     cleanup: vi.fn(),
   };
   const pdf = {
@@ -195,15 +196,10 @@ describe("local PDF figure import", () => {
       height: 2376,
     });
     expect(asset.id).toBeTruthy();
-    const rendering = h.page.render.mock.calls[0][0] as unknown as {
-      canvas: HTMLCanvasElement;
-      viewport: { width: number; height: number };
-      background: string;
-    };
-    expect(rendering.viewport).toEqual({ width: 1836, height: 2376 });
+    const rendering = h.page.render.mock.calls[0][0];
+    expect(rendering.viewport).toMatchObject({ width: 1836, height: 2376 });
     expect(rendering.background).toBe("#ffffff");
-    expect(rendering.canvas.width).toBe(0);
-    expect(rendering.canvas.height).toBe(0);
+    expect(rendering.canvas).toMatchObject({ width: 0, height: 0 });
     expect(h.page.cleanup).toHaveBeenCalledOnce();
     expect(h.loadingTask.destroy).not.toHaveBeenCalled();
     await imported.destroy();

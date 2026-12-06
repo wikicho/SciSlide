@@ -7,11 +7,52 @@ import {
   discoverTexBinaries,
   texSearchDirectories,
   linuxTexRuntimeMounts,
+  probeTexPackages,
 } from "../desktop/tex-discovery.mjs";
 import { bubblewrapArgs } from "../desktop/tex.mjs";
 
 const executableName = (name) =>
   process.platform === "win32" ? `${name}.exe` : name;
+
+test("finds installed packages in one kpsewhich call even when some are missing", async () => {
+  const env = { PATH: "/tex" };
+  const invoked = [];
+  const probe = async (command, files, options) => {
+    invoked.push({ command, files, options });
+    return {
+      code: 6,
+      output: "warning: ignored /examples/physics.sty",
+      stdout: [
+        path.resolve("test tree", "tikz.sty"),
+        "",
+        path.resolve("test tree", "amsmath.sty"),
+        "relative tex tree/siunitx.sty",
+      ].join("\r\n"),
+    };
+  };
+  assert.deepEqual(await probeTexPackages("kpsewhich", probe, env), [
+    "amsmath",
+    "tikz",
+    "siunitx",
+  ]);
+  assert.deepEqual(invoked, [
+    {
+      command: "kpsewhich",
+      files: [
+        "amsmath.sty",
+        "amsfonts.sty",
+        "amssymb.sty",
+        "mathtools.sty",
+        "physics.sty",
+        "unicode-math.sty",
+        "tikz.sty",
+        "siunitx.sty",
+        "mhchem.sty",
+      ],
+      options: { timeout: 3_000, env },
+    },
+  ]);
+});
 
 async function fixture(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), "scislide-tex-discovery-"));

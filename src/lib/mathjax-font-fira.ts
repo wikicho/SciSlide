@@ -1,0 +1,26 @@
+// Register this family's SVG ranges locally when its font module is loaded.
+export { MathJaxFiraFont as Font } from "@mathjax/mathjax-fira-font/js/svg.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/accents-other.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/accents.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/arrows.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/calligraphic.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/cyrillic.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/double-struck.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/fraktur.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/greek.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/latin-b.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/latin-bi.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/latin-i.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/latin-m.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/latin.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/math-other.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/monospace.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/phonetics.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/sans-serif.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/script.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/shapes.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/stretchy.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/symbols-other.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/symbols.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/up-int.js";
+import "@mathjax/mathjax-fira-font/js/svg/dynamic/variants.js";

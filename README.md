@@ -37,7 +37,7 @@ The **SciSlide development release** workflow runs when versioned release notes 
 
 ## Getting Started
 
-Use Node.js 22.12 or later and pnpm. Install the dependencies, then launch the desktop app:
+Use Node.js 24 and the pnpm version pinned in `package.json`. Install the dependencies, then launch the desktop app:
 
 ```sh
 pnpm install
@@ -150,6 +150,7 @@ node desktop/update-cli.mjs --update
 ```sh
 scislide --cli schema
 scislide --cli create --title "Research talk" --layout blank --output talk.scislide
+scislide --cli create --poster A1 --orientation landscape --columns 2 --output poster.scislide
 scislide --cli apply talk.scislide --ops edits.json --output revised.scislide
 scislide --cli export revised.scislide --format pdf --output talk.pdf
 ```
@@ -172,7 +173,7 @@ Text frames grow vertically to fit their content and follow loaded-font metrics.
 
 1. Select a slide from the thumbnails on the left. On narrow screens, use the slide selector above the canvas.
 2. Add objects with **Text / Equation / Figure / Video**. Figures support SVG, PNG, JPEG and PDF pages; videos support local MP4 and WebM files.
-3. Click and drag an object to move it. Resize it with the lower-right handle, or enter its position, rotation, and color in the Inspector.
+3. Click and drag an object to move it. Use a corner handle to resize it or the round rotation handle to turn it. Hold **Shift** while rotating to snap in 15° increments. Enter exact position, rotation, and color values in the Inspector.
 4. Select an equation, then choose **MathJax · Live preview** or **Local LaTeX · Installed packages**. Equation source and previews are not applied to the slide until you click **Apply equation**.
 5. Desktop **Open / Save / Save As** use native file dialogs. Save updates the current `.scislide` file or prompts for a location for a new or imported presentation. Save As lets you choose a new path. The web version downloads the source file.
 6. Use **Present** for the slideshow, and **Export** to save all slides as **PowerPoint (.pptx)** or PDF, or the current slide as SVG.
@@ -298,7 +299,7 @@ Use **Shift+click** to select several objects, then **Group objects** to keep th
 
 Smart guides appear while moving an object or selection near another object's matching edges or center, or the slide center. The lines connect the relevant bounds so the alignment is easy to see. Equal-gap guides show distance labels when placing an object between aligned neighbors or continuing an existing row or column; objects may have different widths or heights.
 
-While resizing with the lower-right handle, guides help unrotated text, figures, videos, rectangles and ellipses match another independent, unrotated object's width or height and align the resized edge. Figures and videos keep their aspect ratio; hold **Shift** to preserve the ratio when resizing text or ordinary shapes. Matching one dimension may change the other dimension to preserve that ratio. Equation resizing changes font size, and rotated objects do not show resize guides.
+While resizing from a corner, guides help unrotated text, figures, videos, rectangles and ellipses match another independent, unrotated object's width or height and align the resized edge. Figures and videos keep their aspect ratio; hold **Shift** to preserve the ratio when resizing text or ordinary shapes. Matching one dimension may change the other dimension to preserve that ratio. Equation resizing changes font size, and rotated objects do not show resize guides.
 
 Use the smart-guide toolbar control to toggle these aids, or hold **Alt** to bypass them for a gesture. **Snap to 20 px grid** separately enables grid snapping and takes precedence over smart guides. Guides exist only during editing and do not appear in saved decks, thumbnails, presentation mode or exports. Connectors that track attached shapes, freehand paths and a path editor remain future work.
 
@@ -331,6 +332,14 @@ Use **Add series** to plot up to six series on the same axes. Each series has it
 ## Diagrams
 
 Choose **Insert → Diagram** for a process, a single-level hierarchy, or a cycle. Add, remove, or reorder nodes to update the layout. Drag a box in the preview, or move a focused box with the arrow keys, to adjust its position while its connectors follow. **Reset layout** restores automatic placement. Double-click the diagram or choose **Edit diagram** in Format to revise its saved nodes and positions.
+
+### Feynman diagrams
+
+Choose **Insert → Feynman diagram** and load an electron–positron annihilation, Compton scattering, gluon splitting, or vacuum polarization preset. Use a blank preset to start with your own topology. Add endpoints or interaction vertices, then connect them with fermion, photon, gluon, scalar, or ghost lines.
+
+Drag points or move focused points with the arrow keys. Choose a line to edit its endpoints, particle-flow arrow, bend, and labels. **Momentum arrow** adds a separate arrow beside the momentum label and sets its direction. Labels accept notation such as `μ⁺`, `q̄`, and `p₁`. Choose light ink for dark slides. The vector styling is inspired by [TikZ-Feynman](https://tikz.dev/tikz-feynman/documentation).
+
+Double-click the figure or choose **Edit Feynman diagram** in Format to reopen its editable graph. The native deck stores the graph, and the slide exports use the generated vector figure.
 
 ## My Equations
 
@@ -572,17 +581,22 @@ Local LaTeX equations retain their source, preamble, engine, result SVG and dime
 - Original PDF vector preservation, shared deck macros, linked equation-library entries, citations, collaboration and Beamer conversion are planned. Nested groups, attached connectors, freehand paths and a path editor are also future work. Click builds support appear and fade. Exit effects, timing chains, equation-term highlighting and a timeline are planned.
 - Local LaTeX targets system installations on Linux and macOS with functioning isolation. Arbitrary complete documents, home package folders, every TeX distribution path, and every package combination are not guaranteed to work.
 - External references and active content in SVG figures are unsupported. PDF export does not support filters, masks, textPath, or some complex SVG effects. These produce an error before export.
-- Automatic recovery and the personal library remain local to each web/Electron environment. Recovery records are limited to 100 MiB, browser quotas can be smaller, and localStorage fallback is more limited. Large media decks may exceed recovery storage; use source-file saves and check failure feedback.
+- Automatic recovery and the personal library are local to each web or Electron environment. IndexedDB recovery shares identical embedded media across the current workspace and document history. Recovery limits are measured from the complete snapshots and browser storage quotas still apply. Large media decks may need to be saved as SciSlide files.
 - The object clipboard is limited to the current SciSlide editor session. The browser presenter display requires pop-ups and BroadcastChannel. Automatic placement also requires browser window management support and screen access.
-- MathJax fonts load when the first equation needs them. The complete offline installer includes all supported font data.
+- The editor renders MathJax SVGs in a Web Worker when available. It loads STIX Two with the equation engine and loads Fira Math or Latin Modern when a deck first uses that font. The offline installer includes all supported font data.
 
 ## Development and Validation
 
 ```sh
+pnpm lint
+pnpm typecheck
 pnpm test
 pnpm test:desktop
+pnpm test:release
 pnpm build
 ```
+
+The Verify SciSlide workflow checks React Hooks, type-checks application and test code, builds the editor and CLI, and runs tests for pull requests and branch pushes.
 
 Web tests cover document validation, legacy file migration, ZIP round trips, checksums, SVG sanitization, equation cache matching, and MathJax packages and fonts. Inline-math fixtures cover delimiter handling, original-source round trips, real MathJax glyphs, baseline/wrapping/alignment, unique SVG references, named errors and actual vector PDF output with Korean prose. Regression fixtures also cover object clipboard/locking, layers, alignment/distribution, personal equation libraries, bounded draft recovery, crop/inset round trips, shared crop geometry and actual vector PDF clipping. PDF figure fixtures cover page selection, cancellation, bounded rendering, embedded-page persistence and replacement preserving frame/crop; editor fixtures keep SVG sanitization on the actual import path. Numbering/build state, video resource validation and static video export remain covered. Presenter components cover synchronized previews and timer/navigation behavior. Browser smoke review exercised presenter current/next previews, notes, timer and navigation synchronization; physical two-monitor placement remains unverified. Desktop tests cover input validation for the narrow file and compiler APIs, plus Linux TeX isolation, compilation, cancellation, and resource limits. Running the TeX integration tests requires the tools listed above and a functioning Linux isolation environment. `pnpm build` includes TypeScript checks and a production build.
 
@@ -595,7 +609,8 @@ Electron runtime validation covered sandboxing and context isolation, blocked No
  desktop/tex.mjs               Installed TeX detection and isolated compiler worker
  scripts/desktop-dev.mjs       Vite + Electron development launcher
  scripts/package-desktop.mjs   Current-platform application packaging
- src/App.tsx                   Editor, history and equation draft/compile/apply flow
+ src/App.tsx                   Editor state, commands and panel composition
+ src/hooks/                    Canvas gestures, presentation, recovery, history and local TeX
  src/components/SlideScene.tsx Shared editor, thumbnail and slideshow scene
  src/components/MathSupportDialog.tsx  MathJax package catalog and live examples
  src/components/EquationLibraryDialog.tsx  Personal equation library

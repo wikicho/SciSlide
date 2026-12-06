@@ -65,9 +65,8 @@ export function SlideTemplateDialog({
       userLayouts.map((entry) => ({
         entry,
         preview: userSlideLayoutPreviewDeck(entry),
-        compatible: isUserSlideLayoutCompatible(entry, deck),
       })),
-    [userLayouts, deck.slideSize.width, deck.slideSize.height],
+    [userLayouts],
   );
   useEffect(() => {
     const previous = document.activeElement;
@@ -216,7 +215,8 @@ export function SlideTemplateDialog({
           {userLayouts.length > 0 && category === "all" && (
             <>
               <h3 style={{ gridColumn: "1 / -1", margin: 0 }}>Your layouts</h3>
-              {userPreviews.map(({ entry, preview, compatible }) => {
+              {userPreviews.map(({ entry, preview }) => {
+                const compatible = isUserSlideLayoutCompatible(entry, deck);
                 return (
                   <div key={entry.id} className="template-card-actions">
                     <button

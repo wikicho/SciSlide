@@ -41,19 +41,16 @@ function Harness({
     onSourceChange: callback,
   };
   return dialog
-    ? createElement(
-        EquationEditorDialog,
-        {
-          ...props,
-          platform: "linux",
-          canApply: true,
-          applying: false,
-          onApply: vi.fn(),
-          onCompile: compile,
-          onClose: vi.fn(),
-        },
-        textarea,
-      )
+    ? createElement(EquationEditorDialog, {
+        ...props,
+        children: textarea,
+        platform: "linux",
+        canApply: true,
+        applying: false,
+        onApply: vi.fn(),
+        onCompile: compile,
+        onClose: vi.fn(),
+      })
     : createElement(
         "div",
         null,

@@ -50,7 +50,7 @@ const commands = new Set([
 contextBridge.exposeInMainWorld("scislideDesktop", {
   platform: process.platform,
   hasAudienceDisplay: () =>
-    ipcRenderer.sendSync("scislide:has-audience-display"),
+    ipcRenderer.invoke("scislide:has-audience-display"),
   workspaceId: process.argv
     ?.find((argument) => argument.startsWith("--scislide-workspace="))
     ?.slice("--scislide-workspace=".length),

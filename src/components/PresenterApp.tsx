@@ -5,7 +5,11 @@ import type { Deck } from "../lib/model";
 import { SlideScene } from "./SlideScene";
 import { PlaybackScene } from "./PlaybackScene";
 import { PresentationPenControls, usePresentationPen } from "./PresentationPen";
-import { adjacentMainSlide, maxBuildStep } from "../lib/presentation";
+import {
+  adjacentMainSlide,
+  maxBuildStep,
+  presentationPositionLabel,
+} from "../lib/presentation";
 import { BackupSlideControls } from "./BackupSlideControls";
 import type {
   PresenterAction,
@@ -14,6 +18,7 @@ import type {
   PresenterState,
 } from "../lib/presenter";
 import { usePresentationReceiver } from "./usePresentationReceiver";
+import "./Presentation.css";
 
 const NOTES_ZOOM_KEY = "scislide.presenter-notes-zoom";
 const NOTES_ZOOM_MIN = 70;
@@ -128,7 +133,8 @@ export function PresenterDisplay({
         <div className="presenter-previews">
           <section>
             <h2>
-              Current · {index + 1} / {deck.slides.length} · Step {state.step}
+              Current · {presentationPositionLabel(deck.slides, index)} · Step{" "}
+              {state.step}
             </h2>
             <PlaybackScene
               deck={deck}
@@ -150,6 +156,7 @@ export function PresenterDisplay({
                 deck={deck}
                 slide={next}
                 slideIndex={deck.slides.indexOf(next)}
+                pageNumberScope="main"
                 playMedia={false}
               />
             ) : (

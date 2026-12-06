@@ -17,8 +17,10 @@ it.skipIf(process.env.SCISLIDE_TEST_CODEX_LIVE !== "1")(
     try {
       const { providers } = await host.detectAi();
       const codex = providers.find((provider) => provider.id === "codex");
-      expect(codex?.available, codex?.reason).toBe(true);
-      expect(codex?.version).toBeTruthy();
+      if (!codex)
+        throw new Error("Codex was missing from the detected providers");
+      expect(codex.available, codex.reason).toBe(true);
+      expect(codex.version).toBeTruthy();
 
       const deck = createDemoDeck();
       const result = await host.generateAi({

@@ -140,14 +140,20 @@ describe("saved-file provenance across editor restart", () => {
   function captureRecovery(
     deck: Deck,
     drafts: RecoveredEquationDraft[] = [],
-    context: RecoveryContext = {},
+    scopeOrContext?: string | RecoveryContext,
+    scopedContext?: RecoveryContext,
   ) {
+    const context =
+      typeof scopeOrContext === "string"
+        ? scopedContext
+        : (scopeOrContext ?? scopedContext);
     recovery = structuredClone({
       deck,
       equationDrafts: drafts,
       savedAt: new Date().toISOString(),
       ...context,
     });
+    return "localStorage" as const;
   }
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -185,10 +191,7 @@ describe("saved-file provenance across editor restart", () => {
       .mockImplementation(async () => structuredClone(recovery));
     vi.mocked(saveWorkspaceRecovery)
       .mockReset()
-      .mockImplementation(async (deck, drafts = [], context) => {
-        captureRecovery(deck, drafts, context);
-        return "localStorage";
-      });
+      .mockImplementation(async (...args) => captureRecovery(...args));
     vi.mocked(saveDocumentRecovery)
       .mockReset()
       .mockResolvedValue("localStorage");
@@ -324,13 +327,10 @@ describe("saved-file provenance across editor restart", () => {
     const checkpoint = deferred<"localStorage">();
     await openNative();
     await editNotes("Pending checkpoint");
-    vi.mocked(saveWorkspaceRecovery).mockImplementationOnce(
-      async (deck, drafts = [], context) => {
-        await checkpoint.promise;
-        captureRecovery(deck, drafts, context);
-        return "localStorage";
-      },
-    );
+    vi.mocked(saveWorkspaceRecovery).mockImplementationOnce(async (...args) => {
+      await checkpoint.promise;
+      return captureRecovery(...args);
+    });
     await command("save");
     expect(writes).toHaveLength(1);
     expect(status()).toBe("Saving…");
@@ -340,13 +340,10 @@ describe("saved-file provenance across editor restart", () => {
     await act(async () => checkpoint.resolve("localStorage"));
     expect(status()).toBe("Saved to file");
     const closeCheckpoint = deferred<"localStorage">();
-    vi.mocked(saveWorkspaceRecovery).mockImplementationOnce(
-      async (deck, drafts = [], context) => {
-        await closeCheckpoint.promise;
-        captureRecovery(deck, drafts, context);
-        return "localStorage";
-      },
-    );
+    vi.mocked(saveWorkspaceRecovery).mockImplementationOnce(async (...args) => {
+      await closeCheckpoint.promise;
+      return captureRecovery(...args);
+    });
     await close();
     expect(bridge.confirmCloseDocument).not.toHaveBeenCalled();
     await act(async () => closeCheckpoint.resolve("localStorage"));

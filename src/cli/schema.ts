@@ -1,6 +1,13 @@
 import { DECK_THEMES } from "../lib/deck-themes";
 import { SLIDE_TEMPLATES } from "../lib/slide-templates";
 import { KEYNOTE_WHITE_LAYOUTS } from "../lib/keynote-white-layouts";
+import { POSTER_LAYOUTS, POSTER_PAPER_SIZES } from "../lib/poster";
+import {
+  MAX_EQUATION_RENDER_SCALE,
+  MAX_SLIDE_TRANSITION_DURATION_MS,
+  MIN_EQUATION_RENDER_SCALE,
+  MIN_SLIDE_TRANSITION_DURATION_MS,
+} from "../lib/model";
 
 type Schema = Record<string, unknown>;
 const object = (
@@ -44,11 +51,24 @@ const fontSet: Schema = {
   enum: ["mathjax-stix2", "mathjax-fira", "mathjax-modern"],
 };
 const themeIds = DECK_THEMES.map((theme) => theme.id);
-const nativeLayouts = [...SLIDE_TEMPLATES, ...KEYNOTE_WHITE_LAYOUTS];
+const nativeLayouts = [
+  ...SLIDE_TEMPLATES,
+  ...KEYNOTE_WHITE_LAYOUTS,
+  ...POSTER_LAYOUTS,
+];
 const layout: Schema = {
   enum: nativeLayouts.map((item) => item.id),
   default: "blank",
+  description: "Poster layouts are available in poster documents.",
 };
+const poster = object(
+  {
+    paperSize: { enum: POSTER_PAPER_SIZES.map(({ id }) => id) },
+    orientation: { enum: ["portrait", "landscape"] },
+    columns: { enum: [2, 3] },
+  },
+  ["paperSize", "orientation", "columns"],
+);
 const transform = object({
   x: number(),
   y: number(),
@@ -108,6 +128,17 @@ const localTex = object({
   preamble: { ...text(16_000), default: "" },
   render: nullable(render),
 });
+const textOffset = { type: "integer", minimum: 0, maximum: 100_000 };
+const textStyles: Schema = {
+  type: "array",
+  maxItems: 4096,
+  items: object(
+    { start: textOffset, end: textOffset, color },
+    ["start", "end", "color"],
+  ),
+  description:
+    "Ordered, non-overlapping color ranges with UTF-16 offsets into the source text (end exclusive).",
+};
 const common: Record<string, Schema> = {
   id,
   name: text(),
@@ -154,6 +185,8 @@ const specifics: Record<string, Record<string, Schema>> = {
       description: "Defaults to the selected theme's ink color.",
     },
     align: { enum: ["left", "center", "right"], default: "left" },
+    autoFit: nullable({ enum: ["content"] }),
+    textStyles: nullable(textStyles),
   },
   equation: {
     latex: { ...text(32_000), default: "E=mc^2" },
@@ -167,12 +200,16 @@ const specifics: Record<string, Record<string, Schema>> = {
     description: { ...text(10_000), default: "" },
     renderer: { enum: ["mathjax", "local-latex"], default: "mathjax" },
     localTex: nullable(localTex),
+    renderScale: nullable(
+      number(MIN_EQUATION_RENDER_SCALE, MAX_EQUATION_RENDER_SCALE),
+    ),
   },
   shape: {
     shape: { enum: ["rect", "ellipse", "line", "arrow"], default: "rect" },
     fill: color,
     stroke: color,
     strokeWidth: { ...number(0, 1000), default: 2 },
+    cornerRadius: nullable(number(0)),
     strokeStyle: nullable({ enum: ["solid", "dashed", "dotted"] }),
     line: nullable(object({ start: point, end: point }, ["start", "end"])),
     startArrow: nullable(boolean),
@@ -274,11 +311,37 @@ const deckPatch = object({
   theme: { anyOf: [{ enum: themeIds }, themePatch] },
   pageNumbers: nullable(pageNumbers),
 });
-const slidePatch = object({
+const transition = object(
+  {
+    effect: { enum: ["fade", "push", "morph"] },
+    durationMs: {
+      type: "integer",
+      minimum: MIN_SLIDE_TRANSITION_DURATION_MS,
+      maximum: MAX_SLIDE_TRANSITION_DURATION_MS,
+    },
+    direction: { enum: ["left", "right", "up", "down"] },
+  },
+  ["effect", "durationMs", "direction"],
+);
+const slideProperties = {
   title: text(),
   notes: text(100_000),
   background: color,
-});
+  transition: {
+    ...nullable(transition),
+    description: "Transition when entering this slide. null restores a cut.",
+  },
+  audienceUse: {
+    ...nullable({ enum: ["backup", "handout"] }),
+    description: "null restores the main presentation role.",
+  },
+  masterSlideId: {
+    ...nullable(id),
+    description:
+      "An independent slide ID already available in the batch. null detaches the layout.",
+  },
+};
+const slidePatch = object(slideProperties);
 const op = (
   name: string,
   properties: Record<string, Schema>,
@@ -323,9 +386,7 @@ export const agentSchema = {
             layout,
             after: ref("slideSelector"),
             index,
-            title: text(),
-            notes: text(100_000),
-            background: color,
+            ...slideProperties,
           },
           [],
         ),
@@ -394,10 +455,14 @@ export const agentSchema = {
       theme: { enum: themeIds, default: "scientific" },
       layout: {
         enum: nativeLayouts.map((item) => item.id),
-        description: "Defaults to the selected theme's native starter layout.",
+        description: "Defaults to the theme or poster settings' native starter layout.",
       },
       width: { ...number(100, 20_000), default: 1600 },
       height: { ...number(100, 20_000), default: 900 },
+      poster: {
+        ...poster,
+        description: "Uses physical ISO paper dimensions instead of width and height.",
+      },
     }),
     themes: DECK_THEMES.map(({ id, name, description }) => ({
       id,
@@ -412,7 +477,7 @@ export const agentSchema = {
     preservation:
       "Unrelated edits retain metadata, embedded assets and local equation renders. Compile-input changes invalidate cached Local LaTeX renders; no compilation is performed.",
     patching:
-      "Transform, equation style, localTex, theme equation settings and page numbers merge. Other supplied fields replace their values. null clears optional group/build/crop/shape settings, localTex or pageNumbers; null style fields inherit deck defaults.",
+      "Transform, equation style, localTex, theme equation settings and page numbers merge. Other supplied fields replace their values. null clears nullable fields. Text edits without explicit textStyles rebase existing text color ranges. Master links and edits synchronize inherited slide objects.",
   },
   examples: [
     {

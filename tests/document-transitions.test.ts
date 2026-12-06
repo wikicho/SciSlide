@@ -373,6 +373,7 @@ describe("document replacement safety", () => {
       host.querySelector<HTMLElement>('[aria-label="Insert menu"]')!.click(),
     );
     await click("My equations");
+    await act(() => vi.dynamicImportSettled());
     const search = host.querySelector<HTMLInputElement>(
       '[aria-label="Search saved equations"]',
     )!;

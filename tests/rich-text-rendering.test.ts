@@ -121,17 +121,20 @@ describe("formatted and content-fit text rendering", () => {
         arrayBuffer: async () => Uint8Array.from(font).buffer,
       };
     });
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    const context: Partial<CanvasRenderingContext2D> = {
       font: "",
       drawImage() {},
       clearRect() {},
       setTransform() {},
       scale() {},
       measureText(value: string) {
-        const size = Number(/([\d.]+)px/.exec(this.font)?.[1] ?? 20);
-        return { width: [...value].length * size * 0.5 };
+        const size = Number(/([\d.]+)px/.exec(this.font ?? "")?.[1] ?? 20);
+        return { width: [...value].length * size * 0.5 } as TextMetrics;
       },
-    } as CanvasRenderingContext2D);
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+      context as CanvasRenderingContext2D,
+    );
     vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(PNG);
     vi.stubGlobal(
       "Image",

@@ -129,7 +129,7 @@ describe("personal equation library", () => {
     expect(loadEquationLibrary()).toEqual([entry]);
     expect(() =>
       parseEquationLibrary('{"format":"other","version":1,"entries":[]}'),
-    ).toThrow("라이브러리");
+    ).toThrow("equation library");
   });
 
   it("reports quota failures and preserves the last saved library", () => {

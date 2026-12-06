@@ -1,0 +1,155 @@
+.feynman-preset,
+.feynman-point-fields,
+.feynman-line-fields {
+  display: grid;
+  gap: 9px;
+}
+
+.feynman-preset,
+.feynman-point-fields {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.feynman-ink {
+  max-width: 9rem;
+  margin-top: 9px;
+}
+
+.feynman-settings {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.feynman-settings h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.feynman-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.feynman-dialog label.feynman-checkbox {
+  flex-direction: row;
+  align-items: center;
+}
+
+.feynman-dialog .feynman-checkbox input {
+  width: auto;
+  margin: 0;
+}
+
+.feynman-line-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.feynman-bend output {
+  margin-inline-start: 6px;
+  color: var(--ui-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.feynman-dialog label.feynman-bend input {
+  box-sizing: border-box;
+  height: 33px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--ui-accent);
+}
+
+.feynman-dialog .figure-editor-preview {
+  position: sticky;
+  top: 0;
+  align-self: start;
+}
+
+.feynman-canvas {
+  position: relative;
+  aspect-ratio: 900 / 540;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.feynman-canvas[data-ink="light"] {
+  background: #15202b;
+}
+
+.feynman-canvas img {
+  display: block;
+  width: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+  user-select: none;
+}
+
+.feynman-point-handle {
+  position: absolute;
+  z-index: 1;
+  width: 23px;
+  height: 23px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border: 1px dashed #55749f;
+  border-radius: 50%;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+
+.feynman-point-handle span {
+  position: absolute;
+  right: calc(100% - 2px);
+  bottom: calc(100% - 3px);
+  min-width: 1.15rem;
+  padding: 1px 3px;
+  border: 1px solid #aac0df;
+  border-radius: 4px;
+  background: #f4f8ff;
+  color: #21365a;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.1;
+  text-align: center;
+  pointer-events: none;
+}
+
+.feynman-point-handle[aria-pressed="true"],
+.feynman-point-handle:hover:not(:disabled) {
+  z-index: 2;
+  border: 2px solid #4378b6;
+  background: rgb(80 135 210 / 15%);
+}
+
+.feynman-canvas[data-ink="light"] .feynman-point-handle {
+  border-color: #aac0df;
+}
+
+.feynman-point-handle:active:not(:disabled) {
+  cursor: grabbing;
+}
+
+.feynman-preview-help {
+  margin: 10px 0;
+  color: var(--ui-ink-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.feynman-dialog .figure-editor-preview > p {
+  min-height: 0;
+  padding: 12px;
+}
+
+@media (max-width: 700px) {
+  .feynman-dialog .figure-editor-preview {
+    position: static;
+  }
+}

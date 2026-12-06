@@ -6,9 +6,9 @@ export function assertEquationDocumentLimits(
   preamble?: string,
 ): void {
   if (source.length > MAX_EQUATION_SOURCE_CHARACTERS)
-    throw new Error("수식 원문은 32,000자 이하로 입력해주세요.");
+    throw new Error("Equation source must contain at most 32,000 characters.");
   if (preamble !== undefined && preamble.length > MAX_LOCAL_PREAMBLE_CHARACTERS)
-    throw new Error("LaTeX 프리앰블은 16,000자 이하로 입력해주세요.");
+    throw new Error("The LaTeX preamble must contain at most 16,000 characters.");
 }
 
 function skipTrivia(source: string, from: number): number {
@@ -54,7 +54,7 @@ function readGroup(source: string, start: number, open: "[" | "{"): number {
     else if (character === close && --depth === 0) return cursor + 1;
   }
   throw new Error(
-    "패키지 선언의 괄호를 확인해주세요. 예: \\usepackage{physics}",
+    "Check the delimiters in the package declaration, for example \\usepackage{physics}",
   );
 }
 
@@ -77,7 +77,7 @@ function declarationAt(source: string, start: number): Declaration | null {
   }
   if (source[cursor] !== "{")
     throw new Error(
-      "패키지 이름을 중괄호로 감싸주세요. 예: \\usepackage{physics}",
+      "Enclose the package name in braces, for example \\usepackage{physics}",
     );
   const end = readGroup(source, cursor, "{");
   const latex = "\\usepackage" + source.slice(start + command[0].length, end);

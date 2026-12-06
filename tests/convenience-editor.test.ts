@@ -680,7 +680,9 @@ describe("editor convenience flows", () => {
     vi.mocked(importFigure).mockResolvedValue(replacement);
     const inputClick = vi.spyOn(HTMLInputElement.prototype, "click");
     await click("Replace figure");
-    const input = inputClick.mock.instances[0] as HTMLInputElement;
+    const [input] = inputClick.mock.contexts;
+    if (!(input instanceof HTMLInputElement))
+      throw new Error("Expected the figure file input to open");
     const file = new File(["fixture"], "new-result.svg", {
       type: "image/svg+xml",
     });

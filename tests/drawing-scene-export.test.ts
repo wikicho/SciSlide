@@ -224,6 +224,46 @@ describe("vector drawing scenes and export", () => {
     }
   });
 
+  it("keeps individual corner and endpoint handles screen-sized as the scene zooms", async () => {
+    const line = shape();
+    const rectangle = shape({
+      id: "test-rectangle",
+      shape: "rect",
+      line: undefined,
+    });
+    const deck = drawingDeck([line, rectangle]);
+    const props = {
+      deck,
+      slide: deck.slides[0],
+      selected: [line.id, rectangle.id],
+      onResize: vi.fn(),
+      onEndpoint: vi.fn(),
+    };
+    for (const guideScale of [0.5, 2]) {
+      await act(async () =>
+        root.render(createElement(SlideScene, { ...props, guideScale })),
+      );
+      const corners = host.querySelectorAll('.selection > rect[fill="white"]');
+      expect(corners).toHaveLength(4);
+      for (const corner of corners) {
+        expect(Number(corner.getAttribute("width")) * guideScale).toBe(12);
+        expect(Number(corner.getAttribute("height")) * guideScale).toBe(12);
+      }
+      const resize = host.querySelectorAll(".resize-handle");
+      expect(resize).toHaveLength(1);
+      expect(Number(resize[0].getAttribute("x")) + 6 / guideScale).toBe(
+        rectangle.transform.width,
+      );
+      expect(Number(resize[0].getAttribute("y")) + 6 / guideScale).toBe(
+        rectangle.transform.height,
+      );
+      const endpoints = host.querySelectorAll(".endpoint-handle");
+      expect(endpoints).toHaveLength(2);
+      for (const endpoint of endpoints)
+        expect(Number(endpoint.getAttribute("r")) * guideScale * 2).toBe(14);
+    }
+  });
+
   it("draws a single group outline with zoom-sized controls only while editing", async () => {
     const groupId = "group-1";
     const objects = [

@@ -9,6 +9,10 @@ import { FigureTools } from "../src/components/FigureTools";
 import { SlideScene } from "../src/components/SlideScene";
 import { exportDeckPdf, renderSlideSvg } from "../src/lib/export";
 import {
+  createFeynmanPreset,
+  renderFeynmanSvg,
+} from "../src/lib/feynman-diagram";
+import {
   createDemoDeck,
   type Asset,
   type FigureObject,
@@ -460,6 +464,36 @@ describe("figure crop tools and consistent scenes", () => {
         }
       })
       .find((stream) => /\nBT\n/.test(stream));
+    expect(graphics).toMatch(/\n[\d.\- ]+ l\n/);
+    expect(graphics).toMatch(/\n[\d.\- ]+ c\n/);
+  });
+
+  it("exports Unicode particle and momentum labels in a vector PDF", async () => {
+    const { deck, asset, figure } = croppedDeck();
+    const definition = createFeynmanPreset("annihilation");
+    definition.lines[0].label = "μ⁺ q̄";
+    definition.lines[0].momentum = "p₁";
+    definition.lines[0].momentumArrow = "forward";
+    const svg = renderFeynmanSvg(definition);
+    Object.assign(asset, {
+      width: 900,
+      height: 540,
+      dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
+    });
+    delete figure.crop;
+    const pdf = (await pdfBytes(await exportDeckPdf(deck))).toString("latin1");
+    expect(pdf).toMatch(/^%PDF-/);
+    expect(pdf).not.toContain("/Subtype /Image");
+    const streams = [
+      ...pdf.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g),
+    ].map(([, stream]) => {
+      try {
+        return inflateSync(Buffer.from(stream, "latin1")).toString("latin1");
+      } catch {
+        return stream;
+      }
+    });
+    const graphics = streams.find((stream) => /\nW\*?\n/.test(stream));
     expect(graphics).toMatch(/\n[\d.\- ]+ l\n/);
     expect(graphics).toMatch(/\n[\d.\- ]+ c\n/);
   });

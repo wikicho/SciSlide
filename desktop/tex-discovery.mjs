@@ -7,6 +7,18 @@ import path from "node:path";
 const within = (filename, root) =>
   filename === root || filename.startsWith(`${root}${path.sep}`);
 
+const OPTIONAL_TEX_PACKAGES = [
+  "amsmath",
+  "amsfonts",
+  "amssymb",
+  "mathtools",
+  "physics",
+  "unicode-math",
+  "tikz",
+  "siunitx",
+  "mhchem",
+];
+
 async function children(directory) {
   try {
     return (await readdir(directory, { withFileTypes: true }))
@@ -116,6 +128,28 @@ export function texProbeEnvironment(paths) {
     LANG: "C.UTF-8",
     LC_ALL: "C.UTF-8",
   };
+}
+
+/** A missing package makes kpsewhich exit nonzero while still printing the hits. */
+export async function probeTexPackages(kpsewhich, run, env) {
+  if (!kpsewhich) return [];
+  const files = OPTIONAL_TEX_PACKAGES.map((name) => `${name}.sty`);
+  try {
+    const { code, stdout } = await run(kpsewhich, files, {
+      timeout: 3_000,
+      env,
+    });
+    if (code === null) return [];
+    const found = new Set(
+      stdout
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .map((filename) => path.basename(filename)),
+    );
+    return OPTIONAL_TEX_PACKAGES.filter((_, index) => found.has(files[index]));
+  } catch {
+    return [];
+  }
 }
 
 /** Only the selected distribution and TeX runtime trees are added to the worker. */

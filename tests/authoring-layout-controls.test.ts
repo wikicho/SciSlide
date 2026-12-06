@@ -670,7 +670,7 @@ describe("authoring layout controls in the editor", () => {
     const checkbox = host.querySelector<HTMLInputElement>('[aria-label="Export handout pages in PDF"]')!;
     await act(async () => checkbox.click());
     await click("Export PDF");
-    expect(exportDeckPdf).toHaveBeenCalledWith({ ...before, slides: [before.slides[0], before.slides[2]] });
+    expect(exportDeckPdf).toHaveBeenCalledWith(before, { handout: true });
     expect(await persist()).toEqual(before);
     expect(control("Undo").matches(":disabled")).toBe(true);
   });

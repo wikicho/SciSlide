@@ -106,7 +106,10 @@ export async function buildAgentCli({
     platform: "node",
     format: "cjs",
     target: "node22",
-    define: { __SCISLIDE_VERSION__: JSON.stringify(metadata.version) },
+    define: {
+      __SCISLIDE_VERSION__: JSON.stringify(metadata.version),
+      __SCISLIDE_HEADLESS__: "true",
+    },
     alias: { "svg2pdf.js": require.resolve("svg2pdf.js/dist/svg2pdf.es.js") },
     metafile: true,
     logLevel: "warning",

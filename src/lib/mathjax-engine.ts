@@ -6,9 +6,6 @@ import { RegisterHTMLHandler } from "@mathjax/src/js/handlers/html.js";
 import type { LiteElement } from "@mathjax/src/js/adaptors/lite/Element.js";
 import type { LiteText } from "@mathjax/src/js/adaptors/lite/Text.js";
 import type { LiteDocument } from "@mathjax/src/js/adaptors/lite/Document.js";
-import { MathJaxStix2Font } from "@mathjax/mathjax-stix2-font/js/svg.js";
-import { MathJaxFiraFont } from "@mathjax/mathjax-fira-font/js/svg.js";
-import { MathJaxModernFont } from "@mathjax/mathjax-modern-font/js/svg.js";
 import "@mathjax/src/js/input/tex/base/BaseConfiguration.js";
 import "@mathjax/src/js/input/tex/ams/AmsConfiguration.js";
 import "@mathjax/src/js/input/tex/newcommand/NewcommandConfiguration.js";
@@ -26,6 +23,8 @@ import "@mathjax/src/js/input/tex/physics/PhysicsConfiguration.js";
 import "@mathjax/src/js/input/tex/textmacros/TextMacrosConfiguration.js";
 import "@mathjax/src/js/input/tex/upgreek/UpgreekConfiguration.js";
 import { BUNDLED_FONT_FILES } from "./equation-font-data";
+import { loadFiraFont, loadModernFont } from "./mathjax-font-loaders";
+import { Font as Stix2Font } from "./mathjax-font-stix2";
 import { installVectorGlyphFallback } from "./vector-font-fallback";
 import {
   MAX_SOURCE_LENGTH,
@@ -33,13 +32,15 @@ import {
   type EquationFontId,
   type PreparedEquation,
   type RenderedEquation,
-} from "./equations";
+} from "./mathjax-protocol";
 
-const FONT_CLASSES = {
-  "mathjax-stix2": MathJaxStix2Font,
-  "mathjax-fira": MathJaxFiraFont,
-  "mathjax-modern": MathJaxModernFont,
+const loadFont = {
+  "mathjax-stix2": async () => Stix2Font,
+  "mathjax-fira": loadFiraFont,
+  "mathjax-modern": loadModernFont,
 };
+
+export class MathJaxFontLoadError extends Error {}
 
 const adaptor = liteAdaptor({ fontSize: 16 });
 RegisterHTMLHandler(adaptor);
@@ -61,9 +62,15 @@ const fallbackGlyphsByFont = new Map<EquationFontId, Set<number>>();
 function getOutput(fontId: EquationFontId) {
   let output = outputs.get(fontId);
   if (!output) {
-    output = (async () => {
+    const initialization = (async () => {
+      const fontData = await loadFont[fontId]().catch((error: unknown) => {
+        throw new MathJaxFontLoadError(
+          "Could not load the selected MathJax font (" + fontId + ").",
+          { cause: error },
+        );
+      });
       const svg = new SVG<LiteElement, LiteText, LiteDocument>({
-        fontData: FONT_CLASSES[fontId],
+        fontData,
         fontCache: "none",
         mtextInheritFont: false,
         displayOverflow: "overflow",
@@ -79,7 +86,11 @@ function getOutput(fontId: EquationFontId) {
       }
       return svg;
     })();
-    outputs.set(fontId, output);
+    outputs.set(fontId, initialization);
+    void initialization.catch(() => {
+      if (outputs.get(fontId) === initialization) outputs.delete(fontId);
+    });
+    output = initialization;
   }
   return output;
 }

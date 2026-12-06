@@ -68,7 +68,7 @@ async function bytes(blob: Blob): Promise<Uint8Array> {
 }
 
 async function zipBlob(zip: JSZip): Promise<Blob> {
-  return new Blob([await zip.generateAsync({ type: "uint8array" })]);
+  return new Blob([await zip.generateAsync({ type: "arraybuffer" })]);
 }
 
 function mockMetadata(success = true): {

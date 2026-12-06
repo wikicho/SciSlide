@@ -33,18 +33,11 @@ export function FigureTools({
   onCropChange: (crop: FigureCrop | undefined) => void;
   onCreateInset: (crop: FigureCrop) => void;
 }) {
-  const [draft, setDraft] = useState(() =>
-    percentages(object.crop ?? FULL_FIGURE_CROP),
-  );
+  const { x, y, width, height } = object.crop ?? FULL_FIGURE_CROP;
+  const [draft, setDraft] = useState(() => percentages({ x, y, width, height }));
   useEffect(() => {
-    setDraft(percentages(object.crop ?? FULL_FIGURE_CROP));
-  }, [
-    object.id,
-    object.crop?.x,
-    object.crop?.y,
-    object.crop?.width,
-    object.crop?.height,
-  ]);
+    setDraft(percentages({ x, y, width, height }));
+  }, [object.id, x, y, width, height]);
   let crop: FigureCrop | undefined;
   let error = "";
   try {

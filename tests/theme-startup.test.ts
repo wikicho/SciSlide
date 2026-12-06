@@ -483,7 +483,7 @@ describe("theme selection at presentation startup", () => {
     pptx.addSlide().addText("Editable first slide");
     const second = pptx.addSlide();
     second.addNotes("Speaker notes");
-    second.addTable([["Unsupported table"]]);
+    second.addTable([[{ text: "Unsupported table" }]]);
     const bytes = (await pptx.write({
       outputType: "arraybuffer",
     })) as ArrayBuffer;

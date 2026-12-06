@@ -5,6 +5,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import JSZip from "jszip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PresenterDisplay } from "../src/components/PresenterApp";
 import { SlideScene } from "../src/components/SlideScene";
 import {
   createBlankSlide,
@@ -82,6 +83,32 @@ function numberedDeck(): Deck {
   return deck;
 }
 
+function roleScopedDeck(): Deck {
+  const deck = numberedDeck();
+  const slide = (
+    title: string,
+    audienceUse?: Deck["slides"][number]["audienceUse"],
+    step?: number,
+  ) => ({
+    ...createBlankSlide(),
+    title,
+    audienceUse,
+    objects: step === undefined ? [] : [shape(`shape-${step}`, step)],
+  });
+  deck.slides = [
+    slide("Leading backup", "backup"),
+    slide("Opening handout", "handout"),
+    slide("First main"),
+    slide("Numbering boundary", "backup", 9),
+    slide("Second main", undefined, 5),
+    slide("Handout notes", "handout", 7),
+    slide("Last main"),
+    slide("Trailing backup", "backup"),
+  ];
+  deck.pageNumbers!.firstSlide = 4;
+  return deck;
+}
+
 function blobBytes(blob: Blob): Promise<ArrayBuffer> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -156,6 +183,111 @@ describe("logical slide numbering and build PDF pages", () => {
           pageNumbers: { ...deck.pageNumbers, firstSlide },
         }),
       ).toThrow();
+    }
+  });
+
+  it("counts within each role scope after the original first-slide boundary", () => {
+    const deck = roleScopedDeck();
+    const numbers = (scope: Parameters<typeof resolvePageNumber>[2]) =>
+      deck.slides.map(
+        (_, index) => resolvePageNumber(deck, index, scope)?.text,
+      );
+    expect(numbers("all")).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      "7 / 11",
+      "8 / 11",
+      "9 / 11",
+      "10 / 11",
+      "11 / 11",
+    ]);
+    expect(numbers("main")).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "7 / 8",
+      undefined,
+      "8 / 8",
+      undefined,
+    ]);
+    expect(numbers("handout")).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "7 / 9",
+      "8 / 9",
+      "9 / 9",
+      undefined,
+    ]);
+
+    delete deck.pageNumbers!.firstSlide;
+    expect(numbers("main")).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "8 / 9",
+      undefined,
+      "9 / 9",
+      undefined,
+    ]);
+    expect(numbers("handout")).toEqual([
+      undefined,
+      undefined,
+      "8 / 11",
+      undefined,
+      "9 / 11",
+      "10 / 11",
+      "11 / 11",
+      undefined,
+    ]);
+  });
+
+  it("uses only main slides in presenter navigation and both preview numbers", async () => {
+    const deck = roleScopedDeck();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const onAction = vi.fn();
+    const startedAt = Date.now();
+    const render = (slideIndex: number, resumeSlideId?: string) =>
+      act(async () =>
+        root.render(
+          createElement(PresenterDisplay, {
+            deck,
+            onAction,
+            state: {
+              slideId: deck.slides[slideIndex].id,
+              step: 0,
+              startedAt,
+              resumeSlideId,
+            },
+          }),
+        ),
+      );
+    const previews = () =>
+      Array.from(host.querySelectorAll(".presenter-previews > section"));
+    const numbers = () =>
+      previews().map(
+        (section) => section.querySelector(".slide-page-number")?.textContent,
+      );
+    try {
+      await render(4);
+      expect(previews()[0].querySelector("h2")?.textContent).toBe(
+        "Current · 2 / 3 · Step 0",
+      );
+      expect(numbers()).toEqual(["7 / 8", "8 / 8"]);
+      await render(3, deck.slides[4].id);
+      expect(previews()[0].querySelector("h2")?.textContent).toBe(
+        "Current · Backup slide · Step 0",
+      );
+      expect(numbers()).toEqual([undefined, "7 / 8"]);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
     }
   });
 
@@ -251,6 +383,51 @@ describe("logical slide numbering and build PDF pages", () => {
         (svg) => svg.querySelector("[data-page-number]")?.textContent,
       ),
     ).toEqual([undefined, "7 / 8", "8 / 8"]);
+  });
+
+  it("exports Main and Handout build pages with scoped numbers and the physical boundary", async () => {
+    const deck = roleScopedDeck();
+    const before = structuredClone(deck);
+    const indices = (mode: "all" | "handout") =>
+      getPdfExportPages(deck, true, mode).map(
+        ({ slideIndex, presentationStep }) => [slideIndex, presentationStep],
+      );
+    expect(indices("handout")).toEqual([
+      [1, 0],
+      [2, 0],
+      [4, 0],
+      [4, 5],
+      [5, 0],
+      [5, 7],
+      [6, 0],
+    ]);
+    expect(indices("all")).toContainEqual([3, 9]);
+    const pdf = await exportDeckPdf(deck, {
+      handout: true,
+      includeBuildSteps: true,
+    });
+    const source = new TextDecoder("latin1").decode(await blobBytes(pdf));
+    expect(source.match(/\/Type \/Page\b/g)).toHaveLength(7);
+    expect(
+      converter.scenes.map(
+        (svg) => svg.querySelector("[data-page-number]")?.textContent,
+      ),
+    ).toEqual([
+      undefined,
+      undefined,
+      "7 / 9",
+      "7 / 9",
+      "8 / 9",
+      "8 / 9",
+      "9 / 9",
+    ]);
+    expect(deck).toEqual(before);
+
+    const svg = await renderSlideSvg(deck, deck.slides[3], 3);
+    expect(svg.querySelector("[data-page-number]")?.textContent).toBe("7 / 11");
+    await expect(
+      exportDeckPdf({ ...deck, slides: [deck.slides[3]] }, { handout: true }),
+    ).rejects.toThrow("No slides are included in the handout.");
   });
 
   it("keeps imported font identities stable when an earlier object appears at a later build", async () => {

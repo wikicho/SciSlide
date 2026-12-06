@@ -404,6 +404,7 @@ describe("actionable equation drafts and file save feedback", () => {
     expect(findButton("Review equation drafts")?.disabled).toBe(false);
 
     await key("?", { ctrlKey: true, shiftKey: true, code: "Slash" });
+    await act(() => vi.dynamicImportSettled());
     expect(
       host.querySelector(
         '.shortcuts-dialog,[aria-labelledby="keyboard-shortcuts-title"]',

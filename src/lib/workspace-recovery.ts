@@ -3,12 +3,20 @@ import { FONT_SET_IDS, MAX_VIDEO_BYTES, validateDeck } from "./model";
 import type { Deck, FontSetId, LocalTexEngine } from "./model";
 import { MAX_FIGURE_BYTES, sanitizeSvg } from "./persistence";
 import { assertEquationDocumentLimits } from "./local-tex-draft";
+import {
+  DELETE_INDEXED_RECOVERY,
+  KEEP_INDEXED_RECOVERY,
+  mutateIndexedRecovery,
+  openRecoveryDatabase,
+  readIndexedRecovery,
+  WORKSPACE_STORE,
+} from "./recovery-indexed";
+
+export { WORKSPACE_RECOVERY_DATABASE } from "./recovery-indexed";
 
 export const WORKSPACE_RECOVERY_KEY = "scislide.workspace-recovery.v2";
-export const WORKSPACE_RECOVERY_DATABASE = "scislide-workspace";
 export const MAX_WORKSPACE_RECOVERY_BYTES = 100 * 1024 * 1024;
 export const MAX_RECOVERED_DRAFTS = 200;
-const STORE = "recovery";
 const RECORD = "workspace";
 const LEGACY_RECOVERY_KEY = "scislide.recovery.v1";
 
@@ -233,7 +241,7 @@ export function validateWorkspaceRecovery(value: unknown): WorkspaceRecovery {
   };
   if (jsonMediaByteLength(bounded) > MAX_WORKSPACE_RECOVERY_BYTES)
     throw new Error(
-      "자동 복구 데이터가 100 MB 한도를 초과했습니다. 파일로 저장해주세요.",
+      "Automatic recovery exceeds 100 MiB. Save a SciSlide file to keep your changes.",
     );
   const deck = sanitizeMedia(validateDeck(raw.deck));
   if (
@@ -274,88 +282,9 @@ export function validateWorkspaceRecovery(value: unknown): WorkspaceRecovery {
   };
   if (jsonMediaByteLength(recovery) > MAX_WORKSPACE_RECOVERY_BYTES)
     throw new Error(
-      "자동 복구 데이터가 100 MB 한도를 초과했습니다. 파일로 저장해주세요.",
+      "Automatic recovery exceeds 100 MiB. Save a SciSlide file to keep your changes.",
     );
   return recovery;
-}
-
-async function openDatabase(): Promise<IDBDatabase | null> {
-  if (!globalThis.indexedDB) return null;
-  return new Promise((resolve, reject) => {
-    let request: IDBOpenDBRequest;
-    let blocked = false;
-    try {
-      request = indexedDB.open(WORKSPACE_RECOVERY_DATABASE, 1);
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "QuotaExceededError")
-        reject(error);
-      else resolve(null);
-      return;
-    }
-    request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(STORE))
-        request.result.createObjectStore(STORE);
-    };
-    request.onsuccess = () => {
-      if (blocked) request.result.close();
-      else resolve(request.result);
-    };
-    request.onerror = () => {
-      // Unavailable/private-mode IndexedDB may still support bounded localStorage.
-      if (
-        [
-          "SecurityError",
-          "InvalidStateError",
-          "NotSupportedError",
-          "UnknownError",
-        ].includes(request.error?.name ?? "")
-      )
-        resolve(null);
-      else
-        reject(
-          request.error ?? new Error("Workspace recovery could not be opened."),
-        );
-    };
-    request.onblocked = () => {
-      blocked = true;
-      reject(
-        new Error("Workspace recovery is blocked by another SciSlide window."),
-      );
-    };
-  });
-}
-
-async function readIndexedRecovery(
-  database: IDBDatabase,
-  record: string,
-): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction(STORE, "readonly");
-    const request = transaction.objectStore(STORE).get(record);
-    transaction.oncomplete = () => resolve(request.result);
-    transaction.onabort = transaction.onerror = () =>
-      reject(
-        transaction.error ?? new Error("Workspace recovery could not be read."),
-      );
-  });
-}
-
-async function writeIndexedRecovery(
-  database: IDBDatabase,
-  recovery: WorkspaceRecovery,
-  record: string,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction(STORE, "readwrite");
-    transaction.objectStore(STORE).put(recovery, record);
-    // A successful put is insufficient: resolve only after the atomic transaction commits.
-    transaction.oncomplete = () => resolve();
-    transaction.onabort = transaction.onerror = () =>
-      reject(
-        transaction.error ??
-          new Error("Workspace recovery could not be saved."),
-      );
-  });
 }
 
 function newestRecovery(
@@ -412,11 +341,16 @@ export async function loadWorkspaceRecovery(
   let database: IDBDatabase | null = null;
   let indexedEmpty = false;
   try {
-    database = await openDatabase();
+    database = await openRecoveryDatabase(true);
     if (database) {
-      const raw = await readIndexedRecovery(database, keys.record);
-      indexedEmpty = raw === undefined;
-      if (!indexedEmpty) candidates.push(validateWorkspaceRecovery(raw));
+      const indexed = await readIndexedRecovery(
+        database,
+        WORKSPACE_STORE,
+        keys.record,
+      );
+      indexedEmpty = !indexed.exists;
+      if (!indexedEmpty)
+        candidates.push(validateWorkspaceRecovery(indexed.value));
     }
   } catch (error) {
     failure = error;
@@ -433,7 +367,14 @@ export async function loadWorkspaceRecovery(
       lastSavedAt = Math.max(lastSavedAt, Date.parse(latest.savedAt));
       if (database && indexedEmpty) {
         try {
-          await writeIndexedRecovery(database, latest, keys.record);
+          await mutateIndexedRecovery(
+            database,
+            WORKSPACE_STORE,
+            keys.record,
+            (current) =>
+              current.exists ? KEEP_INDEXED_RECOVERY : { value: latest },
+            false,
+          );
         } catch {
           /* A readable local snapshot remains usable if migration fails. */
         }
@@ -486,14 +427,31 @@ export function saveWorkspaceRecovery(
     return Promise.reject(error);
   }
   const save = async (): Promise<"indexeddb" | "localStorage"> => {
-    const database = await openDatabase();
+    const database = await openRecoveryDatabase(true);
     if (!database) {
       // Keep the original timestamp even when no equation drafts remain.
       localStorage.setItem(keys.local[0], JSON.stringify(recovery));
       return "localStorage";
     }
     try {
-      await writeIndexedRecovery(database, recovery, keys.record);
+      await mutateIndexedRecovery(
+        database,
+        WORKSPACE_STORE,
+        keys.record,
+        (current) => {
+          const savedAt = (current.value as Partial<WorkspaceRecovery> | null)
+            ?.savedAt;
+          if (
+            typeof savedAt === "string" &&
+            Date.parse(savedAt) >= Date.parse(recovery.savedAt)
+          ) {
+            lastSavedAt = Math.max(lastSavedAt, Date.parse(savedAt) + 1);
+            recovery.savedAt = new Date(lastSavedAt).toISOString();
+          }
+          return { value: recovery };
+        },
+        false,
+      );
       return "indexeddb";
     } finally {
       database.close();
@@ -514,19 +472,17 @@ export function clearWorkspaceRecovery(workspaceId: string): Promise<void> {
     return Promise.reject(error);
   }
   const clear = async () => {
-    const database = await openDatabase();
+    const database = await openRecoveryDatabase(true);
     if (database) {
       try {
-        await new Promise<void>((resolve, reject) => {
-          const transaction = database.transaction(STORE, "readwrite");
-          transaction.objectStore(STORE).delete(keys.record);
-          transaction.oncomplete = () => resolve();
-          transaction.onabort = transaction.onerror = () =>
-            reject(
-              transaction.error ??
-                new Error("Workspace recovery could not be cleared."),
-            );
-        });
+        await mutateIndexedRecovery(
+          database,
+          WORKSPACE_STORE,
+          keys.record,
+          (current) =>
+            current.exists ? DELETE_INDEXED_RECOVERY : KEEP_INDEXED_RECOVERY,
+          false,
+        );
       } finally {
         database.close();
       }

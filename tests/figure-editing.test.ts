@@ -167,7 +167,7 @@ describe("reversible scientific figure regions", () => {
       resource.sha256 = createHash("sha256").update(source).digest("hex");
       zip.file("manifest.json", JSON.stringify(manifest));
       const loaded = await readDeckArchive(
-        new Blob([await zip.generateAsync({ type: "uint8array" })]),
+        new Blob([await zip.generateAsync({ type: "arraybuffer" })]),
       );
       expect(loaded.formatVersion).toBe("0.5.0");
       expect(loaded.slides).toEqual(deck.slides);

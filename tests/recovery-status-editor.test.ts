@@ -195,6 +195,7 @@ describe("workspace and document-history status in the editor", () => {
     expect(host.textContent).not.toContain(failure);
 
     await click("Recovered documents");
+    await act(() => vi.dynamicImportSettled());
     expect(listDocumentRecoveries).toHaveBeenCalledOnce();
     expect(saveDocumentRecovery).not.toHaveBeenCalled();
     await click("Close recovered documents");
@@ -253,6 +254,7 @@ describe("workspace and document-history status in the editor", () => {
     await start();
     await tick();
     await click("Review recovered documents");
+    await act(() => vi.dynamicImportSettled());
 
     const dialog = host.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain("Recovered documents");
@@ -298,6 +300,7 @@ describe("workspace and document-history status in the editor", () => {
     await start();
     await tick();
     await click("Review recovered documents");
+    await act(() => vi.dynamicImportSettled());
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain(
       "Loading recovered documents",
     );

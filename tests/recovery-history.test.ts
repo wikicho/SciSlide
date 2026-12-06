@@ -5,6 +5,7 @@ import type { Deck } from "../src/lib/model";
 import { shapeFromDrag } from "../src/lib/drawing";
 import {
   validateWorkspaceRecovery,
+  WORKSPACE_RECOVERY_DATABASE,
   WORKSPACE_RECOVERY_KEY,
 } from "../src/lib/workspace-recovery";
 import type {
@@ -25,125 +26,10 @@ import {
   RECOVERY_HISTORY_DELETIONS_KEY,
 } from "../src/lib/recovery-history";
 
-/** FIFO transactions model IndexedDB's cross-connection readwrite isolation. */
-function testIndexedDB() {
-  const state = {
-    value: undefined as unknown,
-    failNextWrite: false,
-    failWrites: false,
-    failNextRead: false,
-    holdNextWrite: false,
-    release: undefined as (() => void) | undefined,
-    writes: 0,
-    commits: 0,
-    closed: 0,
-    databases: [] as string[],
-    compoundWrites: 0,
-  };
-  const transactions: (() => void)[] = [];
-  let active = false;
-  const advance = () => {
-    active = false;
-    if (transactions.length) {
-      active = true;
-      queueMicrotask(transactions.shift()!);
-    }
-  };
-  const database = {
-    objectStoreNames: { contains: () => true },
-    createObjectStore() {},
-    close() {
-      state.closed++;
-    },
-    transaction: (_store: string, mode: string) => {
-      let pending: unknown;
-      let request: { result?: unknown; onsuccess?: () => void } | undefined;
-      let aborted = false;
-      let finished = false;
-      let put = false;
-      const transaction = {
-        error: null as DOMException | null,
-        oncomplete: undefined as (() => void) | undefined,
-        onabort: undefined as (() => void) | undefined,
-        onerror: undefined as (() => void) | undefined,
-        abort: () => {
-          aborted = true;
-          queueMicrotask(() => {
-            if (!finished) {
-              finished = true;
-              transaction.onabort?.();
-              advance();
-            }
-          });
-        },
-        objectStore: () => ({
-          get: () => {
-            request = {};
-            return request;
-          },
-          put: (value: unknown) => {
-            state.writes++;
-            put = true;
-            pending = structuredClone(value);
-            return {};
-          },
-        }),
-      };
-      transactions.push(() => {
-        if (request) {
-          request.result =
-            state.value === undefined
-              ? undefined
-              : structuredClone(state.value);
-          request.onsuccess?.();
-        }
-        const finish = () => {
-          if (finished || aborted) return;
-          finished = true;
-          if (
-            (mode === "readwrite" &&
-              (state.failNextWrite || state.failWrites)) ||
-            (mode === "readonly" && state.failNextRead)
-          ) {
-            state.failNextWrite = false;
-            state.failNextRead = false;
-            transaction.error = new DOMException(
-              "History transaction aborted",
-              "QuotaExceededError",
-            );
-            transaction.onabort?.();
-          } else {
-            if (mode === "readwrite" && put) {
-              state.value = pending;
-              state.commits++;
-              if (request) state.compoundWrites++;
-            }
-            transaction.oncomplete?.();
-          }
-          advance();
-        };
-        if (mode === "readwrite" && state.holdNextWrite) {
-          state.holdNextWrite = false;
-          state.release = finish;
-        } else queueMicrotask(finish);
-      });
-      if (!active) advance();
-      return transaction;
-    },
-  };
-  const factory = {
-    open: (name: string) => {
-      state.databases.push(name);
-      const request = {
-        result: database,
-        onsuccess: undefined as (() => void) | undefined,
-      };
-      queueMicrotask(() => request.onsuccess?.());
-      return request;
-    },
-  };
-  return { state, factory: factory as unknown as IDBFactory };
-}
+import { testRecoveryIndexedDB } from "./recovery-idb-mock";
+
+const testIndexedDB = () => testRecoveryIndexedDB(true);
+
 function deck(title = "Recovered talk"): Deck {
   return {
     ...createDemoDeck(),
@@ -380,7 +266,9 @@ describe("document recovery history", () => {
     );
     expect(await loadDocumentRecovery("missing-session")).toBeNull();
     expect(
-      mock.state.databases.every((name) => name === RECOVERY_HISTORY_DATABASE),
+      mock.state.databases.every((name) =>
+        [RECOVERY_HISTORY_DATABASE, WORKSPACE_RECOVERY_DATABASE].includes(name),
+      ),
     ).toBe(true);
   });
 
@@ -471,6 +359,51 @@ describe("document recovery history", () => {
       "2026-01-03T00:00:00.000Z",
     );
     expect((await loadDocumentRecovery("b"))?.deck.title).toBe("B latest");
+  });
+
+  it("retires only the legacy history row that was committed to the shared database", async () => {
+    const mock = testIndexedDB();
+    vi.stubGlobal("indexedDB", mock.factory);
+    const original = snapshot([entry("legacy", "Legacy talk", "2026-01-01")]);
+    mock.state.legacyHistory = original;
+    expect((await loadDocumentRecovery("legacy"))?.deck.title).toBe(
+      "Legacy talk",
+    );
+    expect(mock.state.legacyHistory).toBe(original);
+
+    mock.state.failNextWrite = true;
+    expect(await saveDocumentRecovery("fallback", deck())).toBe("localStorage");
+    expect(mock.state.legacyHistory).toBe(original);
+    expect(mock.state.value).toBeUndefined();
+
+    expect(await saveDocumentRecovery("canonical", deck())).toBe("indexeddb");
+    expect(mock.state.legacyHistory).toBeUndefined();
+    localStorage.clear();
+    expect(
+      (await listDocumentRecoveries()).entries.map(({ id }) => id),
+    ).toEqual(["canonical", "fallback", "legacy"]);
+  });
+
+  it("preserves a legacy history row changed before migration commits", async () => {
+    const mock = testIndexedDB();
+    vi.stubGlobal("indexedDB", mock.factory);
+    mock.state.legacyHistory = snapshot([
+      entry("legacy", "Original talk", "2026-01-01"),
+    ]);
+    mock.state.holdNextWrite = true;
+    const save = saveDocumentRecovery("canonical", deck());
+    await microtasks();
+    expect(mock.state.writes).toBe(1);
+    const competing = snapshot([
+      entry("legacy", "Competing talk", "2026-01-02"),
+    ]);
+    mock.state.legacyHistory = competing;
+    mock.state.release!();
+    expect(await save).toBe("indexeddb");
+    expect(mock.state.legacyHistory).toBe(competing);
+    expect((await loadDocumentRecovery("legacy"))?.deck.title).toBe(
+      "Original talk",
+    );
   });
 
   it("falls back after an IndexedDB write or open failure and keeps a later primary write newer", async () => {
@@ -584,7 +517,7 @@ describe("document recovery history", () => {
       Object.keys(localStorage).map((key) => [key, localStorage.getItem(key)]),
     );
     await expect(saveDocumentRecovery("eleventh", deck())).rejects.toThrow(
-      "최대 10개",
+      "up to 10 records",
     );
     expect(
       Object.fromEntries(
@@ -685,7 +618,7 @@ describe("document recovery history", () => {
     });
     await expect(
       saveDocumentRecovery("session", deck("Failed revision")),
-    ).rejects.toThrow("기존 기록은 유지");
+    ).rejects.toThrow("Existing records are intact");
     expect(mock.state.value).toEqual(original);
     expect(localStorage.getItem(RECOVERY_HISTORY_KEY)).toBe(previousLocal);
     expect((await loadDocumentRecovery("session"))?.deck.title).toBe(
@@ -732,21 +665,23 @@ describe("document recovery history", () => {
     )!;
     const setItem = Storage.prototype.setItem;
     let firstJournalWrite = true;
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(
-      function (key, value) {
-        if (
-          key === RECOVERY_HISTORY_DELETION_PREFIX + "remove" &&
-          firstJournalWrite
-        ) {
-          firstJournalWrite = false;
-          throw new DOMException(
-            "Full storage cannot allocate a new key",
-            "QuotaExceededError",
-          );
-        }
-        setItem.call(this, key, value);
-      },
-    );
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      if (
+        key === RECOVERY_HISTORY_DELETION_PREFIX + "remove" &&
+        firstJournalWrite
+      ) {
+        firstJournalWrite = false;
+        throw new DOMException(
+          "Full storage cannot allocate a new key",
+          "QuotaExceededError",
+        );
+      }
+      setItem.call(this, key, value);
+    });
     await deleteDocumentRecovery("remove");
     expect(
       localStorage.getItem(RECOVERY_HISTORY_ENTRY_PREFIX + "remove")!.length,
@@ -769,7 +704,7 @@ describe("document recovery history", () => {
       throw new DOMException("Storage denied", "SecurityError");
     });
     await expect(deleteDocumentRecovery("keep")).rejects.toThrow(
-      "기존 복구 기록을 유지",
+      "The recovery record is still available",
     );
     expect(mock.state.value).toEqual(before);
     expect((await listDocumentRecoveries()).entries).toHaveLength(1);

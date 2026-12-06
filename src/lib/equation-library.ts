@@ -128,7 +128,7 @@ export function validateEquationLibrary(
 ): EquationLibraryEntry[] {
   if (!Array.isArray(value) || value.length > MAX_LIBRARY_ENTRIES)
     throw new Error(
-      `수식은 최대 ${MAX_LIBRARY_ENTRIES}개까지 저장할 수 있습니다.`,
+      `The library can hold up to ${MAX_LIBRARY_ENTRIES} equations.`,
     );
   const ids = new Set<string>();
   const entries = value.map((item) => {
@@ -138,9 +138,9 @@ export function validateEquationLibrary(
       throw new Error("Library equation IDs must be valid and unique.");
     ids.add(id);
     const name = text(raw.name, "Equation name", 200).trim();
-    if (!name) throw new Error("수식 이름을 입력해주세요.");
+    if (!name) throw new Error("Enter a name for the equation.");
     if (!Array.isArray(raw.tags) || raw.tags.length > 30)
-      throw new Error("수식 태그는 최대 30개까지 입력할 수 있습니다.");
+      throw new Error("Use up to 30 tags per equation.");
     const tags = [
       ...new Set(
         raw.tags
@@ -160,7 +160,7 @@ export function validateEquationLibrary(
   if (
     new TextEncoder().encode(JSON.stringify(entries)).length > MAX_LIBRARY_BYTES
   )
-    throw new Error("수식 라이브러리는 8 MB 이하로 저장해주세요.");
+    throw new Error("The equation library must fit within 8 MiB.");
   return entries;
 }
 
@@ -187,10 +187,10 @@ export function saveEquationLibrary(entries: EquationLibraryEntry[]): void {
 
 export function parseEquationLibrary(source: string): EquationLibraryEntry[] {
   if (new TextEncoder().encode(source).length > MAX_LIBRARY_BYTES)
-    throw new Error("수식 라이브러리 파일은 8 MB 이하로 가져와주세요.");
+    throw new Error("Choose an equation library file of 8 MiB or less.");
   const parsed = record(JSON.parse(source), "Equation library file");
   if (parsed.format !== "scislide-equation-library" || parsed.version !== 1)
-    throw new Error("지원하는 SciSlide 수식 라이브러리 파일이 아닙니다.");
+    throw new Error("Choose a supported SciSlide equation library file.");
   return validateEquationLibrary(parsed.entries);
 }
 
@@ -207,7 +207,7 @@ export function serializeEquationLibrary(
     2,
   );
   if (new TextEncoder().encode(source).length > MAX_LIBRARY_BYTES)
-    throw new Error("수식 라이브러리는 8 MB 이하로 저장해주세요.");
+    throw new Error("The equation library must fit within 8 MiB.");
   return source;
 }
 

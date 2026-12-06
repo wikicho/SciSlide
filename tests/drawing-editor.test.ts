@@ -516,6 +516,110 @@ describe("drawing editor gestures and history", () => {
     expect(await persist()).toEqual([first, target]);
   });
 
+  it.each([
+    ["top-left", 400, 300, -40, -25, 360, 275],
+    ["top-right", 620, 300, 40, -25, 400, 275],
+    ["bottom-left", 400, 450, -40, 25, 360, 300],
+  ] as const)(
+    "resizes from the %s corner and keeps the opposite corner fixed",
+    async (corner, x, y, dx, dy, left, top) => {
+      const original = rectangle(400, 300, 220, 150);
+      await render(blankDeck([original]));
+      await pointer(objectElement(0), "pointerdown", 410, 310);
+      await pointer(window, "pointerup", 410, 310);
+      const handle = canvas().querySelector(
+        `[data-resize-corner="${corner}"]`,
+      )!;
+      await pointer(handle, "pointerdown", x, y);
+      await pointer(window, "pointermove", x + dx, y + dy);
+      await pointer(window, "pointerup", x + dx, y + dy);
+      expect((await persist())[0].transform).toMatchObject({
+        x: left,
+        y: top,
+        width: 260,
+        height: 175,
+      });
+      await click("Undo · Ctrl+Z");
+      expect(await persist()).toEqual([original]);
+    },
+  );
+
+  it("keeps the opposite world-space corner fixed when resizing a rotated shape", async () => {
+    const original = rectangle(200, 120, 160, 100);
+    original.transform.rotation = 90;
+    await render(blankDeck([original]));
+    await pointer(objectElement(0), "pointerdown", 280, 170);
+    await pointer(window, "pointerup", 280, 170);
+    const handle = canvas().querySelector('[data-resize-corner="top-left"]')!;
+    await pointer(handle, "pointerdown", 330, 90);
+    await pointer(window, "pointermove", 350, 60);
+    await pointer(window, "pointerup", 350, 60);
+    const { x, y, width, height, rotation } = (await persist())[0].transform;
+    expect(x).toBeCloseTo(195);
+    expect(y).toBeCloseTo(95);
+    expect(width).toBeCloseTo(190);
+    expect(height).toBeCloseTo(120);
+    expect(rotation).toBe(90);
+  });
+
+  it("snaps a dragged top-left corner without moving the opposite corner", async () => {
+    const original = rectangle(400, 300, 220, 150);
+    const reference = rectangle(900, 600, 260, 175);
+    await render(blankDeck([original, reference]));
+    await pointer(objectElement(0), "pointerdown", 410, 310);
+    await pointer(window, "pointerup", 410, 310);
+    const handle = canvas().querySelector('[data-resize-corner="top-left"]')!;
+    await pointer(handle, "pointerdown", 400, 300);
+    await pointer(window, "pointermove", 363, 278);
+    expect(canvas().querySelectorAll('[data-guide-kind="size"]')).toHaveLength(4);
+    await pointer(window, "pointerup", 363, 278);
+    const [resized, unchanged] = await persist();
+    expect(resized.transform).toMatchObject({
+      x: 360,
+      y: 275,
+      width: 260,
+      height: 175,
+    });
+    expect(unchanged).toEqual(reference);
+  });
+
+  it("rotates a single object about its rendered center and undoes the committed edit", async () => {
+    const original = rectangle(200, 150, 160, 100);
+    await render(blankDeck([original]));
+    await pointer(objectElement(0), "pointerdown", 280, 200);
+    await pointer(window, "pointerup", 280, 200);
+    const handle = canvas().querySelector('[data-rotate-object="true"]')!;
+    expect(handle).not.toBeNull();
+    const x = Number(handle.getAttribute("cx"));
+    const y = Number(handle.getAttribute("cy"));
+    expect(x).toBe(280);
+    expect(y).toBeLessThan(150);
+    const outer = 280 + 200 - y;
+
+    await pointer(handle, "pointerdown", x, y);
+    await pointer(window, "pointermove", outer, 200);
+    expect(objectElement(0).getAttribute("transform")).toContain("rotate(90 ");
+    expect(await persist()).toEqual([original]);
+    await pointer(window, "pointercancel", outer, 200);
+    expect(objectElement(0).getAttribute("transform")).toContain("rotate(0 ");
+    expect(button("Undo · Ctrl+Z").disabled).toBe(true);
+
+    await pointer(handle, "pointerdown", x, y);
+    const angle = (24 * Math.PI) / 180;
+    const radius = 200 - y;
+    const end = {
+      x: 280 + radius * Math.sin(angle),
+      y: 200 - radius * Math.cos(angle),
+    };
+    await pointer(window, "pointerup", end.x, end.y, { shiftKey: true });
+    expect((await persist())[0].transform).toEqual({
+      ...original.transform,
+      rotation: 30,
+    });
+    await click("Undo · Ctrl+Z");
+    expect(await persist()).toEqual([original]);
+  });
+
   it("matches photo widths without stretching and allows Alt and the guide toggle to bypass resize snapping", async () => {
     const asset = createDemoDeck().assets[0];
     const photo: FigureObject = {

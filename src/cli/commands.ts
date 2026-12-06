@@ -3,6 +3,7 @@ import type {
   Asset,
   Deck,
   EquationObject,
+  PosterSettings,
   Slide,
   SlideObject,
 } from "../lib/model";
@@ -16,7 +17,10 @@ import {
 import type { DeckSlideLayoutId, DeckThemeId } from "../lib/deck-themes";
 import { SLIDE_TEMPLATES } from "../lib/slide-templates";
 import { KEYNOTE_WHITE_LAYOUTS } from "../lib/keynote-white-layouts";
+import { createPosterDeck, isPosterDeck, POSTER_LAYOUTS } from "../lib/poster";
 import { sanitizeLocalEquationSvg } from "../lib/local-equation-svg";
+import { setSlideMaster, synchronizeSlideMasters } from "../lib/slide-masters";
+import { rebaseTextStyles } from "../lib/text-formatting";
 import { agentSchema } from "./schema";
 
 export { agentSchema } from "./schema";
@@ -38,13 +42,19 @@ export interface CreateAgentDeckOptions {
   layout?: DeckSlideLayoutId;
   width?: number;
   height?: number;
+  poster?: PosterSettings;
 }
 
 const MAX_OPERATIONS = 1000;
 const layouts = new Set<string>(
-  [...SLIDE_TEMPLATES, ...KEYNOTE_WHITE_LAYOUTS].map((layout) => layout.id),
+  [...SLIDE_TEMPLATES, ...KEYNOTE_WHITE_LAYOUTS, ...POSTER_LAYOUTS].map(
+    (layout) => layout.id,
+  ),
 );
 const themes = new Set<string>(DECK_THEMES.map((theme) => theme.id));
+const basicSlideKeys = ["title", "notes", "background"] as const;
+const optionalSlideKeys = ["transition", "audienceUse"] as const;
+const slideKeys = [...basicSlideKeys, ...optionalSlideKeys, "masterSlideId"];
 const baseObjectKeys = [
   "id",
   "type",
@@ -67,6 +77,8 @@ const objectKeys = {
     "fontWeight",
     "color",
     "align",
+    "autoFit",
+    "textStyles",
   ],
   equation: [
     "latex",
@@ -75,12 +87,14 @@ const objectKeys = {
     "description",
     "renderer",
     "localTex",
+    "renderScale",
   ],
   shape: [
     "shape",
     "fill",
     "stroke",
     "strokeWidth",
+    "cornerRadius",
     "strokeStyle",
     "line",
     "startArrow",
@@ -367,6 +381,11 @@ function namedTheme(value: unknown): Deck["theme"] {
 function template(layout: unknown, deck: Deck): Slide {
   if (typeof layout !== "string" || !layouts.has(layout))
     throw new Error(`Unknown native layout: ${String(layout)}.`);
+  if (POSTER_LAYOUTS.some(({ id }) => layout === id)) {
+    if (!isPosterDeck(deck))
+      throw new Error("Choose a poster document to use a poster layout.");
+    return createThemedSlide(layout as DeckSlideLayoutId, deck);
+  }
   const slide = createThemedSlide(layout as DeckSlideLayoutId, deck);
   const scaleX = deck.slideSize.width / 1600,
     scaleY = deck.slideSize.height / 900,
@@ -426,9 +445,20 @@ export function createAgentDeck(options: CreateAgentDeckOptions = {}): Deck {
   const settings = record(options, "Create options");
   keys(
     settings,
-    ["title", "theme", "layout", "width", "height"],
+    ["title", "theme", "layout", "width", "height", "poster"],
     "Create options",
   );
+  if (options.poster !== undefined) {
+    if (options.width !== undefined || options.height !== undefined)
+      throw new Error("Poster dimensions are set by paper size and orientation.");
+    schemaValue(options, agentSchema["x-scislide"].create, "Create options");
+    const deck = createPosterDeck(options.poster);
+    if (options.title !== undefined) deck.title = options.title;
+    if (options.theme !== undefined) deck.theme = namedTheme(options.theme);
+    if (options.layout !== undefined)
+      deck.slides = [template(options.layout, deck)];
+    return validateDeck(deck);
+  }
   const theme = settings.theme ?? "scientific";
   namedTheme(theme);
   const deck = createThemeDeck(theme as DeckThemeId);
@@ -444,6 +474,31 @@ export function createAgentDeck(options: CreateAgentDeckOptions = {}): Deck {
     DECK_THEMES.find((definition) => definition.id === theme)!.layout;
   deck.slides = [template(layout, deck)];
   return validateDeck(deck);
+}
+
+function patchSlide(
+  deck: Deck,
+  slide: Slide,
+  patch: RecordValue,
+  reserved: Set<string>,
+) {
+  for (const key of basicSlideKeys)
+    if (patch[key] !== undefined) slide[key] = patch[key] as string;
+  for (const key of optionalSlideKeys) {
+    if (patch[key] === null) delete slide[key];
+  }
+  if (patch.transition != null)
+    slide.transition = patch.transition as Slide["transition"];
+  if (patch.audienceUse != null)
+    slide.audienceUse = patch.audienceUse as Slide["audienceUse"];
+  if (patch.masterSlideId !== undefined) {
+    setSlideMaster(
+      deck,
+      slide.id,
+      (patch.masterSlideId as string | null) ?? undefined,
+    );
+    for (const object of slide.objects) reserved.add(object.id);
+  }
 }
 
 function mergeRecord(
@@ -545,8 +600,20 @@ function updateObject(object: SlideObject, patch: RecordValue): SlideObject {
       (patch.fontFamily !== undefined && patch.fontFamilySource === undefined))
   )
     delete next.fontFamilySource;
-  if (next.type === "text" && patch.inlineMathFontSetId === null)
-    delete next.inlineMathFontSetId;
+  if (next.type === "text" && object.type === "text") {
+    if (patch.inlineMathFontSetId === null) delete next.inlineMathFontSetId;
+    if (patch.autoFit === null) delete next.autoFit;
+    if (patch.textStyles === null) delete next.textStyles;
+    else if (
+      patch.textStyles === undefined &&
+      next.text !== object.text &&
+      object.textStyles?.length
+    ) {
+      const ranges = rebaseTextStyles(object.text, next.text, object.textStyles);
+      if (ranges.length) next.textStyles = ranges;
+      else delete next.textStyles;
+    }
+  }
   if (patch.transform !== undefined)
     next.transform = mergeRecord(
       object.transform,
@@ -557,6 +624,7 @@ function updateObject(object: SlideObject, patch: RecordValue): SlideObject {
   for (const key of ["groupId", "build"] as const)
     if (patch[key] === null) delete next[key];
   if (next.type === "equation" && object.type === "equation") {
+    if (patch.renderScale === null) delete next.renderScale;
     if (patch.style !== undefined)
       next.style = mergeRecord(
         object.style,
@@ -579,6 +647,7 @@ function updateObject(object: SlideObject, patch: RecordValue): SlideObject {
   if (next.type === "shape")
     for (const key of [
       "line",
+      "cornerRadius",
       "strokeStyle",
       "startArrow",
       "endArrow",
@@ -737,6 +806,7 @@ export function applyAgentOperations(
 ): { deck: Deck; results: AgentOperationResult[] } {
   const deck = validateDeck(input);
   const reserved = reservedIds(deck);
+  const changedSlides = new Set<string>();
   const cachedInputs = new Map<string, string>();
   for (const object of deck.slides.flatMap((slide) => slide.objects))
     if (object.type === "equation" && object.localTex?.render)
@@ -806,16 +876,7 @@ export function applyAgentOperations(
         case "slide.add": {
           keys(
             operation,
-            [
-              "op",
-              "id",
-              "layout",
-              "after",
-              "index",
-              "title",
-              "notes",
-              "background",
-            ],
+            ["op", "id", "layout", "after", "index", ...slideKeys],
             op,
           );
           if (operation.index !== undefined && operation.after !== undefined)
@@ -832,10 +893,9 @@ export function applyAgentOperations(
                 : deck.slides.length;
           const slide = template(operation.layout ?? "blank", deck);
           reserveTemplateIds(slide, reserved, operation.id);
-          for (const key of ["title", "notes", "background"] as const)
-            if (Object.hasOwn(operation, key))
-              slide[key] = operation[key] as string;
           deck.slides.splice(index, 0, slide);
+          patchSlide(deck, slide, operation, reserved);
+          if (slide.masterSlideId) changedSlides.add(slide.masterSlideId);
           result = {
             op,
             slideId: slide.id,
@@ -847,10 +907,14 @@ export function applyAgentOperations(
         case "slide.update": {
           keys(operation, ["op", "slide", "patch"], op);
           const index = slideIndex(deck, operation.slide);
+          const slide = deck.slides[index];
           const patch = record(operation.patch, "Slide patch");
-          keys(patch, ["title", "notes", "background"], "Slide patch");
-          deck.slides[index] = { ...deck.slides[index], ...patch } as Slide;
-          result = { op, slideId: deck.slides[index].id, index: index + 1 };
+          keys(patch, slideKeys, "Slide patch");
+          patchSlide(deck, slide, patch, reserved);
+          if (patch.background !== undefined) changedSlides.add(slide.id);
+          if (patch.masterSlideId != null && slide.masterSlideId)
+            changedSlides.add(slide.masterSlideId);
+          result = { op, slideId: slide.id, index: index + 1 };
           break;
         }
         case "slide.remove": {
@@ -989,6 +1053,11 @@ export function applyAgentOperations(
         default:
           throw new Error(`Unknown agent operation: ${op}.`);
       }
+      if (
+        result.slideId &&
+        (op.startsWith("object.") || op === "slide.remove")
+      )
+        changedSlides.add(result.slideId);
       results.push(result);
     } catch (error) {
       throw new Error(
@@ -1005,6 +1074,12 @@ export function applyAgentOperations(
     )
       delete object.localTex.render;
   try {
+    if (
+      deck.slides.some(
+        ({ masterSlideId }) => masterSlideId && changedSlides.has(masterSlideId),
+      )
+    )
+      synchronizeSlideMasters(deck);
     return { deck: validateDeck(deck), results };
   } catch (error) {
     throw new Error(
@@ -1020,6 +1095,8 @@ export function inspectDeck(input: Deck) {
     formatVersion: deck.formatVersion,
     id: deck.id,
     title: deck.title,
+    ...(deck.documentType && { documentType: deck.documentType }),
+    ...(deck.poster && { poster: deck.poster }),
     slideSize: deck.slideSize,
     theme: deck.theme,
     themeId: getDeckThemeId(deck) ?? null,

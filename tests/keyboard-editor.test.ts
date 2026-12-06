@@ -374,6 +374,7 @@ describe("OS-specific keyboard commands in the editor", () => {
     vi.mocked(readDeckArchive).mockResolvedValue(loaded);
     await act(async () => nativeBridge.document?.());
     expect(bridge.takeOpenDocument).toHaveBeenCalledTimes(calls);
+    await act(() => vi.dynamicImportSettled());
     await click("Close keyboard shortcuts");
     expect(host.querySelector('[role="alertdialog"]')).toBeTruthy();
     await click("Discard changes");
@@ -497,6 +498,7 @@ describe("OS-specific keyboard commands in the editor", () => {
       (await key("?", { ctrlKey: true, shiftKey: true, code: "Slash" }))
         .defaultPrevented,
     ).toBe(true);
+    await act(() => vi.dynamicImportSettled());
     const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialog).toBeTruthy();
     expect(
@@ -590,7 +592,7 @@ describe("OS-specific keyboard commands in the editor", () => {
       expect.any(Blob),
       "Keyboard integration.pptx",
     );
-    expect(host.textContent).toContain("PPTX 다운로드를 시작했습니다.");
+    expect(host.textContent).toContain("PPTX download started.");
     expect(buildDeckArchive).not.toHaveBeenCalled();
     expect(exportDeckPdf).not.toHaveBeenCalled();
     expect(exportSlideSvg).not.toHaveBeenCalled();
@@ -613,11 +615,11 @@ describe("OS-specific keyboard commands in the editor", () => {
         kind: "pptx",
       });
       expect(button("Export").disabled).toBe(true);
-      expect(host.textContent).not.toContain("PPTX 파일을 저장했습니다.");
+      expect(host.textContent).not.toContain("PPTX file saved.");
       await act(async () =>
         finish(saved ? { path: "/tmp/deck.pptx", name: "deck.pptx" } : null),
       );
-      expect(host.textContent?.includes("PPTX 파일을 저장했습니다.")).toBe(
+      expect(host.textContent?.includes("PPTX file saved.")).toBe(
         saved,
       );
       expect(button("Export").disabled).toBe(false);
@@ -813,8 +815,7 @@ describe("OS-specific keyboard commands in the editor", () => {
     } finally {
       if (previousExecCommand)
         Object.defineProperty(document, "execCommand", previousExecCommand);
-      else
-        delete (document as Document & { execCommand?: unknown }).execCommand;
+      else Reflect.deleteProperty(document, "execCommand");
     }
   });
 
@@ -1525,7 +1526,9 @@ describe("OS-specific keyboard commands in the editor", () => {
 
   it("presents from the beginning on a second display and synchronizes builds and navigation", async () => {
     enableDesktop("win32");
-    nativeBridge.api!.hasAudienceDisplay = () => true;
+    const display = Promise.withResolvers<boolean>();
+    const probe = vi.fn(() => display.promise);
+    nativeBridge.api!.hasAudienceDisplay = probe;
     deck.slides[0].objects[0].build = {
       step: 1,
       effect: "appear",
@@ -1549,7 +1552,14 @@ describe("OS-specific keyboard commands in the editor", () => {
     await render("Win32");
     await key("End");
     await command("presentFromStart");
+    await command("present");
+    await click("Present");
+    expect(probe).toHaveBeenCalledOnce();
+    expect(open).not.toHaveBeenCalled();
+    await act(async () => display.resolve(true));
+    expect(open).toHaveBeenCalledOnce();
     expect(open.mock.calls[0][0]).toContain("#audience=");
+    await act(() => vi.dynamicImportSettled());
     expect(host.querySelector(".presenter-notes")?.textContent).toContain(
       deck.slides[0].notes,
     );
@@ -1618,6 +1628,7 @@ describe("OS-specific keyboard commands in the editor", () => {
     expect(open.mock.calls[0][2]).toContain(
       "left=-1600,top=100,width=1600,height=870",
     );
+    await act(() => vi.dynamicImportSettled());
     expect(host.querySelector(".presenter-shell")).toBeTruthy();
     details.screens = [local];
     await act(async () => details.dispatchEvent(new Event("screenschange")));
@@ -1643,13 +1654,81 @@ describe("OS-specific keyboard commands in the editor", () => {
     expect(host.querySelector(".presentation-view")).toBeTruthy();
   });
 
+  it.each(["the display is unavailable", "the display query fails"])(
+    "starts one local presentation after repeated requests when %s",
+    async (result) => {
+      enableDesktop("linux");
+      const display = Promise.withResolvers<boolean>();
+      const probe = vi.fn(() => display.promise);
+      nativeBridge.api!.hasAudienceDisplay = probe;
+      const open = vi.spyOn(window, "open");
+      const fullscreen = vi.fn().mockResolvedValue(undefined);
+      const original = Object.getOwnPropertyDescriptor(
+        document.documentElement,
+        "requestFullscreen",
+      );
+      Object.defineProperty(document.documentElement, "requestFullscreen", {
+        configurable: true,
+        value: fullscreen,
+      });
+      try {
+        await render("Linux x86_64");
+        await click("Present");
+        await click("Present");
+        await command("present");
+        expect(probe).toHaveBeenCalledOnce();
+        expect(fullscreen).not.toHaveBeenCalled();
+        expect(host.querySelector(".presentation-view")).toBeNull();
+        await act(async () => {
+          if (result === "the display is unavailable") display.resolve(false);
+          else display.reject(new Error("The display query was rejected."));
+        });
+        expect(open).not.toHaveBeenCalled();
+        expect(fullscreen).toHaveBeenCalledOnce();
+        expect(host.querySelector(".presentation-view")).toBeTruthy();
+        await key("Escape");
+        expect(host.querySelector(".app-shell")).toBeTruthy();
+      } finally {
+        if (original)
+          Object.defineProperty(
+            document.documentElement,
+            "requestFullscreen",
+            original,
+          );
+        else
+          Reflect.deleteProperty(document.documentElement, "requestFullscreen");
+      }
+    },
+  );
+
+  it("ignores an audience display result for a document that was replaced", async () => {
+    const bridge = enableDesktop("linux");
+    const display = Promise.withResolvers<boolean>();
+    nativeBridge.api!.hasAudienceDisplay = () => display.promise;
+    const open = vi.spyOn(window, "open");
+    await render("Linux x86_64");
+    await click("Present");
+    const loaded = { ...existingDeck(), title: "Opened while probing" };
+    bridge.takeOpenDocument.mockResolvedValueOnce({
+      bytes: new Uint8Array([0x50, 0x4b]),
+      name: "Opened.scislide",
+    });
+    vi.mocked(readDeckArchive).mockResolvedValue(loaded);
+    await act(async () => nativeBridge.document?.());
+    await click("Discard changes");
+    expect(await persist()).toEqual(loaded);
+    await act(async () => display.resolve(true));
+    expect(open).not.toHaveBeenCalled();
+    expect(host.querySelector(".app-shell")).toBeTruthy();
+  });
+
   it("keeps the editor usable if the audience popup is blocked or closed", async () => {
     vi.useRealTimers();
     vi.useFakeTimers({
       toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"],
     });
     enableDesktop("linux");
-    nativeBridge.api!.hasAudienceDisplay = () => true;
+    nativeBridge.api!.hasAudienceDisplay = async () => true;
     const popup = { closed: false, close: vi.fn() };
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     await render("Linux");
@@ -1658,6 +1737,7 @@ describe("OS-specific keyboard commands in the editor", () => {
     expect(host.textContent).toContain("The audience display is unavailable");
     open.mockReturnValue(popup as unknown as Window);
     await click("Present");
+    await act(() => vi.dynamicImportSettled());
     expect(host.querySelector(".presenter-shell")).toBeTruthy();
     popup.closed = true;
     await act(async () => vi.advanceTimersByTimeAsync(501));
@@ -2919,6 +2999,7 @@ describe("OS-specific keyboard commands in the editor", () => {
     await key("ArrowDown", {}, trigger);
     await act(async () => button("Keyboard shortcuts").focus());
     await click("Keyboard shortcuts");
+    await act(() => vi.dynamicImportSettled());
     expect(
       host.querySelector('[role="dialog"]')?.contains(document.activeElement),
     ).toBe(true);

@@ -174,7 +174,7 @@ describe("native text formatting metadata", () => {
       zip.file("document.json", source);
       zip.file("manifest.json", JSON.stringify(manifest));
       const loaded = await readDeckArchive(
-        new Blob([await zip.generateAsync({ type: "uint8array" })]),
+        new Blob([await zip.generateAsync({ type: "arraybuffer" })]),
       );
       expect(loaded.formatVersion).toBe("0.5.0");
       expect(text(loaded)).toEqual(original);

@@ -1,6 +1,12 @@
 import type PptxGenJS from "pptxgenjs";
 import JSZip from "jszip";
-import type { Deck, ShapeObject, TextObject, Transform } from "./model";
+import type {
+  Deck,
+  ShapeObject,
+  SlideTransition,
+  TextObject,
+  Transform,
+} from "./model";
 import { resolvePageNumber } from "./model";
 import { renderSlideSvg } from "./export";
 import { renderObjectEquation } from "./equation-renderer";
@@ -27,6 +33,13 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const DRAWING_NS = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const PRESENTATION_NS =
   "http://schemas.openxmlformats.org/presentationml/2006/main";
+const COMPATIBILITY_NS =
+  "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const POWERPOINT_2010_NS =
+  "http://schemas.microsoft.com/office/powerpoint/2010/main";
+const POWERPOINT_MORPH_NS =
+  "http://schemas.microsoft.com/office/powerpoint/2015/09/main";
+const XMLNS_NS = "http://www.w3.org/2000/xmlns/";
 const EMU_PER_PIXEL = 9525;
 const MIN_SLIDE_PX = 96;
 const MAX_SLIDE_PX = 56 * 96;
@@ -470,15 +483,104 @@ function addShape(
 }
 
 /** PptxGenJS does not expose a cap option for native shape outlines. */
-async function restoreRoundCaps(
+function restoreRoundCaps(
+  slide: Document,
+  number: number,
+  caps: readonly boolean[],
+) {
+  const tree = slide.getElementsByTagNameNS(PRESENTATION_NS, "spTree")[0];
+  // Each addShape call emits one p:sp without p:txBody, in export order.
+  const shapes = Array.from(tree?.children ?? []).filter(
+    (element) =>
+      element.namespaceURI === PRESENTATION_NS &&
+      element.localName === "sp" &&
+      !element.getElementsByTagNameNS(PRESENTATION_NS, "txBody").length,
+  );
+  if (shapes.length !== caps.length)
+    throw new Error(
+      `PowerPoint slide ${number} has an unexpected shape count.`,
+    );
+  for (const [index, shape] of shapes.entries()) {
+    if (!caps[index]) continue;
+    const line = shape.getElementsByTagNameNS(DRAWING_NS, "ln")[0];
+    if (!line)
+      throw new Error(
+        `A rounded outline is missing from PowerPoint slide ${number}.`,
+      );
+    line.setAttribute("cap", "rnd");
+  }
+}
+
+const pushDirection = { left: "l", right: "r", up: "u", down: "d" } as const;
+
+function appendTransition(slide: Document, settings: SlideTransition) {
+  const { effect, direction, durationMs } = settings;
+  const root = slide.documentElement;
+  const alternate = slide.createElementNS(
+    COMPATIBILITY_NS,
+    "mc:AlternateContent",
+  );
+  alternate.setAttributeNS(XMLNS_NS, "xmlns:p14", POWERPOINT_2010_NS);
+  const choice = slide.createElementNS(COMPATIBILITY_NS, "mc:Choice");
+  choice.setAttribute("Requires", effect === "morph" ? "p14 p159" : "p14");
+  if (effect === "morph")
+    alternate.setAttributeNS(XMLNS_NS, "xmlns:p159", POWERPOINT_MORPH_NS);
+  const fallback = slide.createElementNS(COMPATIBILITY_NS, "mc:Fallback");
+
+  const transition = (exact: boolean) => {
+    const node = slide.createElementNS(PRESENTATION_NS, "p:transition");
+    node.setAttribute(
+      "spd",
+      durationMs <= 350 ? "fast" : durationMs <= 750 ? "med" : "slow",
+    );
+    if (exact)
+      node.setAttributeNS(
+        POWERPOINT_2010_NS,
+        "p14:dur",
+        String(Math.round(durationMs)),
+      );
+
+    if (exact && effect === "morph") {
+      const morph = slide.createElementNS(POWERPOINT_MORPH_NS, "p159:morph");
+      morph.setAttribute("option", "byObject");
+      node.append(morph);
+    } else if (effect === "push") {
+      const push = slide.createElementNS(PRESENTATION_NS, "p:push");
+      push.setAttribute("dir", pushDirection[direction]);
+      node.append(push);
+    } else {
+      node.append(slide.createElementNS(PRESENTATION_NS, "p:fade"));
+    }
+    return node;
+  };
+
+  choice.append(transition(true));
+  fallback.append(transition(false));
+  alternate.append(choice, fallback);
+  root.insertBefore(
+    alternate,
+    Array.from(root.children).find(
+      (child) =>
+        child.namespaceURI === PRESENTATION_NS &&
+        (child.localName === "timing" || child.localName === "extLst"),
+    ) ?? null,
+  );
+}
+
+interface SlideXmlPatch {
+  roundCaps?: readonly boolean[];
+  transition?: SlideTransition;
+}
+
+async function patchPptxSlides(
   data: ArrayBuffer,
-  slides: ReadonlyMap<number, readonly boolean[]>,
+  slides: ReadonlyMap<number, SlideXmlPatch>,
 ): Promise<ArrayBuffer> {
   if (!slides.size) return data;
   const zip = await JSZip.loadAsync(data);
   const parser = new DOMParser();
   const serializer = new XMLSerializer();
-  for (const [number, caps] of slides) {
+  for (const [number, patch] of slides) {
     const path = `ppt/slides/slide${number}.xml`;
     const part = zip.file(path);
     if (!part) throw new Error(`PowerPoint slide ${number} is missing.`);
@@ -486,29 +588,8 @@ async function restoreRoundCaps(
       await part.async("string"),
       "application/xml",
     );
-    const tree = slide.getElementsByTagNameNS(PRESENTATION_NS, "spTree")[0];
-    // Each addShape call emits one p:sp without p:txBody, in export order.
-    // Identify shapes structurally so duplicate names and inline fragments
-    // cannot misdirect a cap to another object.
-    const shapes = Array.from(tree?.children ?? []).filter(
-      (element) =>
-        element.namespaceURI === PRESENTATION_NS &&
-        element.localName === "sp" &&
-        !element.getElementsByTagNameNS(PRESENTATION_NS, "txBody").length,
-    );
-    if (shapes.length !== caps.length)
-      throw new Error(
-        `PowerPoint slide ${number} has an unexpected shape count.`,
-      );
-    for (const [index, shape] of shapes.entries()) {
-      if (!caps[index]) continue;
-      const line = shape.getElementsByTagNameNS(DRAWING_NS, "ln")[0];
-      if (!line)
-        throw new Error(
-          `A rounded outline is missing from PowerPoint slide ${number}.`,
-        );
-      line.setAttribute("cap", "rnd");
-    }
+    if (patch.roundCaps) restoreRoundCaps(slide, number, patch.roundCaps);
+    if (patch.transition) appendTransition(slide, patch.transition);
     zip.file(path, serializer.serializeToString(slide));
   }
   return zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
@@ -539,7 +620,7 @@ export async function exportDeckPptx(deck: Deck): Promise<Blob> {
     headFontFace: firstFontFamily(deck.theme.fontFamily),
     bodyFontFace: firstFontFamily(deck.theme.fontFamily),
   };
-  const roundedOutlines = new Map<number, boolean[]>();
+  const slidePatches = new Map<number, SlideXmlPatch>();
 
   // Work sequentially to limit peak media memory on decks with large figures.
   // No downloadable file is created until all equations/assets have passed the
@@ -552,6 +633,7 @@ export async function exportDeckPptx(deck: Deck): Promise<Blob> {
       );
       const target = pptx.addSlide();
       target.background = paint(slide.background);
+      target.hidden = slide.audienceUse !== undefined;
       if (slide.notes) target.addNotes(slide.notes);
       const roundCaps: boolean[] = [];
       const objects = slide.objects.filter(
@@ -587,8 +669,13 @@ export async function exportDeckPptx(deck: Deck): Promise<Blob> {
           });
         }
       }
-      if (roundCaps.includes(true)) roundedOutlines.set(index + 1, roundCaps);
-      const number = resolvePageNumber(deck, index);
+      const hasRoundCaps = roundCaps.includes(true);
+      if (hasRoundCaps || slide.transition)
+        slidePatches.set(index + 1, {
+          roundCaps: hasRoundCaps ? roundCaps : undefined,
+          transition: slide.transition,
+        });
+      const number = resolvePageNumber(deck, index, "main");
       if (number) {
         target.addText(number.text, {
           ...geometry.position({
@@ -624,10 +711,7 @@ export async function exportDeckPptx(deck: Deck): Promise<Blob> {
     outputType: "arraybuffer",
     compression: true,
   });
-  return new Blob(
-    [await restoreRoundCaps(data as ArrayBuffer, roundedOutlines)],
-    {
-      type: PPTX_MIME,
-    },
-  );
+  return new Blob([await patchPptxSlides(data as ArrayBuffer, slidePatches)], {
+    type: PPTX_MIME,
+  });
 }

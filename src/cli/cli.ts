@@ -19,7 +19,7 @@ import {
   readDeckArchive,
   sanitizeSvg,
 } from "../lib/persistence";
-import { validateDeck, type Deck } from "../lib/model";
+import { validateDeck, type Deck, type PosterSettings } from "../lib/model";
 import { getPdfExportPages } from "../lib/export";
 import {
   agentSchema,
@@ -66,6 +66,9 @@ const commandOptions: Record<string, Record<string, "value" | "boolean">> = {
     layout: "value",
     width: "value",
     height: "value",
+    poster: "value",
+    orientation: "value",
+    columns: "value",
     output: "value",
     overwrite: "boolean",
   },
@@ -95,6 +98,7 @@ export const AGENT_CLI_HELP = `SciSlide agent CLI — no editor window or comput
 Usage:
   scislide schema
   scislide create --output talk.scislide [--title TITLE] [--theme scientific] [--layout blank]
+  scislide create --output poster.scislide --poster A0 [--orientation landscape] [--columns 2]
   scislide inspect talk.scislide [--full] [--slide ID_OR_NUMBER]
   scislide validate talk.scislide
   scislide apply talk.scislide --ops edits.json --output edited.scislide
@@ -109,6 +113,7 @@ Usage:
 Prefix a command with --cli to keep even unknown commands headless.
 Commands return one JSON result on stdout; failures return JSON on stderr.
 Slide numbers start at 1. Stable IDs are also accepted.
+Posters support A0 and A1 paper, portrait or landscape, and 2 or 3 columns.
 --ops - and pack - read JSON from stdin. Output files require --overwrite to replace.
 Use schema to discover native objects, layouts and atomic edit operations.
 `;
@@ -585,6 +590,23 @@ export async function runAgentCli(
       await initializeHeadlessDom({ fontsDir: dependencies.fontsDir });
       if (command === "create") {
         const destination = required(options, "output");
+        const paperSize = value(options, "poster");
+        const orientation = value(options, "orientation");
+        const columns = finiteOption(options, "columns");
+        if (
+          paperSize === undefined &&
+          (orientation !== undefined || columns !== undefined)
+        )
+          throw new CliError("--orientation and --columns require --poster.");
+        const poster =
+          paperSize === undefined
+            ? undefined
+            : {
+                paperSize: paperSize as PosterSettings["paperSize"],
+                orientation: (orientation ??
+                  "portrait") as PosterSettings["orientation"],
+                columns: (columns ?? 3) as PosterSettings["columns"],
+              };
         const requested = {
           title: value(options, "title"),
           theme: value(options, "theme") as NonNullable<
@@ -595,6 +617,7 @@ export async function runAgentCli(
           >["layout"],
           width: finiteOption(options, "width"),
           height: finiteOption(options, "height"),
+          poster,
         };
         const deck = createAgentDeck(
           Object.fromEntries(

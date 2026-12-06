@@ -95,7 +95,7 @@ describe("desktop equation library export", () => {
     );
     expect(exportButton().disabled).toBe(false);
     expect(host.querySelector("[role=status]")?.textContent).toContain(
-      "내보냈습니다",
+      "Equation library exported.",
     );
   });
 

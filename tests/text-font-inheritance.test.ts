@@ -7,7 +7,7 @@ import {
 import { createThemeDeck } from "../src/lib/deck-themes";
 import {
   effectiveTextFontFamily,
-  useDeckTextFont,
+  inheritDeckTextFont,
 } from "../src/lib/text-fonts";
 import { inlineTextLayoutKey } from "../src/lib/inline-math";
 import {
@@ -30,7 +30,7 @@ describe("compatible text font inheritance", () => {
     object.fontFamily = "Legacy serif";
     deck.theme.fontFamily = "Nanum Gothic";
     expect(effectiveTextFontFamily(deck, object)).toBe("Legacy serif");
-    useDeckTextFont(object, deck);
+    inheritDeckTextFont(object, deck);
     expect(object.fontFamily).toBe("Nanum Gothic");
     expect(object.fontFamilySource).toBe("deck");
     deck.theme.fontFamily = "Inter";

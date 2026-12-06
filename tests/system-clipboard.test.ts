@@ -31,7 +31,7 @@ function transfer(files: File[] = []) {
   };
 }
 
-function sample(): SystemClipboardPayload {
+function sample(): Extract<SystemClipboardPayload, { kind: "objects" }> {
   const deck = createDemoDeck();
   const slide = deck.slides[0];
   return {
@@ -60,9 +60,10 @@ function blobText(blob: Blob): Promise<string> {
 function item(contents: Record<string, string>): ClipboardItem {
   return {
     types: Object.keys(contents),
+    presentationStyle: "unspecified",
     getType: async (type: string) =>
       ({ text: async () => contents[type] }) as Blob,
-  } as ClipboardItem;
+  };
 }
 
 afterEach(() => {

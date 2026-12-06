@@ -185,6 +185,7 @@ describe("document recovery history in the editor", () => {
     expect(title()).toBe("Talk B");
     await persist();
     await click("Recovered documents");
+    await act(() => vi.dynamicImportSettled());
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain(
       "Talk A",
     );
@@ -267,6 +268,7 @@ describe("document recovery history in the editor", () => {
     await start();
     await persist();
     await click("Recovered documents");
+    await act(() => vi.dynamicImportSettled());
     expect(host.textContent).toContain("1 unfinished equation draft");
     await click("Open recovery for Equation recovery");
     await click("Keep recovery and continue");
@@ -288,6 +290,7 @@ describe("document recovery history in the editor", () => {
     await start();
     await persist();
     await click("Recovered documents");
+    await act(() => vi.dynamicImportSettled());
     vi.mocked(recoveryHistory.loadDocumentRecovery).mockRejectedValueOnce(
       new Error("Damaged recovery copy"),
     );
@@ -303,6 +306,7 @@ describe("document recovery history in the editor", () => {
     await start();
     await persist();
     await click("Recovered documents");
+    await act(() => vi.dynamicImportSettled());
     await click("Remove recovery for Talk A");
     expect(recoveryHistory.deleteDocumentRecovery).not.toHaveBeenCalled();
     await click("Cancel removal");
@@ -325,6 +329,7 @@ describe("document recovery history in the editor", () => {
     vi.mocked(loadRecovery).mockReturnValue(null);
     await act(async () => root.render(createElement(App)));
     await click("Recovered documents");
+    await act(() => vi.dynamicImportSettled());
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain(
       "Older talk",
     );
@@ -341,6 +346,7 @@ describe("document recovery history in the editor", () => {
     await start();
     await persist();
     await click("Recovered documents");
+    await act(() => vi.dynamicImportSettled());
     await click("Open recovery for Other talk");
     await click("Cancel");
     expect(title()).toBe("Talk A");

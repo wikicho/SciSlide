@@ -80,6 +80,57 @@ describe("agent CLI native files", () => {
     ).toBe(2);
   });
 
+  it("creates an editable physical-size poster and preserves its settings when applying operations", async () => {
+    const directory = await temporary();
+    const original = path.join(directory, "poster.scislide");
+    const edited = path.join(directory, "edited.scislide");
+    const created = await command([
+      "create",
+      "--poster",
+      "A1",
+      "--orientation",
+      "landscape",
+      "--columns",
+      "2",
+      "--output",
+      original,
+    ]);
+    expect(created.code, created.errors).toBe(0);
+    const poster = { paperSize: "A1", orientation: "landscape", columns: 2 };
+    expect(created.result.deck).toMatchObject({
+      documentType: "poster",
+      poster,
+    });
+    const operated = await command(
+      ["apply", original, "--ops", "-", "--output", edited],
+      JSON.stringify([
+        { op: "slide.update", slide: 1, patch: { audienceUse: "handout" } },
+      ]),
+    );
+    expect(operated.code, operated.errors).toBe(0);
+    const inspected = await command(["inspect", edited]);
+    expect(inspected.result.deck).toMatchObject({
+      documentType: "poster",
+      poster,
+      slides: [{ audienceUse: "handout" }],
+    });
+    const bytes = await readFile(edited);
+    const packed = await readDeckArchive(
+      new Blob([new Uint8Array(bytes).buffer]),
+    );
+    expect(packed.slideSize.width).toBeCloseTo((841 * 96) / 25.4);
+    expect(packed.slides[0].objects.length).toBeGreaterThan(10);
+    expect(packed.slides[0].audienceUse).toBe("handout");
+    const bad = await command([
+      "create",
+      "--columns",
+      "2",
+      "--output",
+      original,
+    ]);
+    expect(bad.error.error.message).toMatch(/require --poster/);
+  });
+
   it("creates, inspects, edits, validates and reopens the editor's native archive", async () => {
     const directory = await temporary();
     const original = path.join(directory, "talk.scislide");

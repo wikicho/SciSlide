@@ -83,6 +83,7 @@ export function ThemeChooser({
     (preview) => preview.columns === posterSettings.columns,
   );
   const chooser = useRef<HTMLDivElement>(null);
+  const previousBusy = useRef<boolean | undefined>(undefined);
 
   useEffect(() => {
     const previous = document.activeElement;
@@ -94,11 +95,13 @@ export function ThemeChooser({
   }, []);
 
   useEffect(() => {
-    if (!busy)
+    const wasBusy = previousBusy.current;
+    previousBusy.current = busy;
+    if (!busy && wasBusy !== false)
       (isPoster ? posterCards : cards).current
         .find((card) => card?.getAttribute("aria-checked") === "true")
         ?.focus();
-  }, [busy]);
+  }, [busy, isPoster]);
 
   function selectWithKeyboard(
     event: KeyboardEvent<HTMLButtonElement>,

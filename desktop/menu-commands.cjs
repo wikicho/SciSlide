@@ -23,7 +23,7 @@ const PRESENT_FULLSCREEN_SCRIPT = `(() => {
   const editing = Boolean(active && (field || active.isContentEditable) && !objectControl);
   const blocked = Array.from(document.querySelectorAll('[role="dialog"], .theme-chooser, .app-shell[aria-busy="true"], .recovery-loading'))
     .some(element => element.getClientRects().length > 0);
-  if (editing || blocked || document.fullscreenElement || window.scislideDesktop?.hasAudienceDisplay?.()) return;
+  if (editing || blocked || document.fullscreenElement) return;
   return document.documentElement.requestFullscreen();
 })()`;
 
@@ -36,7 +36,11 @@ const nativeTextCommands = new Set([
   "redo",
 ]);
 
-async function dispatchMenuCommand(contents, command) {
+async function dispatchMenuCommand(
+  contents,
+  command,
+  hasAudienceDisplay = () => false,
+) {
   if (!COMMANDS.has(command) || contents.isDestroyed()) return;
   if (nativeTextCommands.has(command)) {
     let editing;
@@ -59,7 +63,8 @@ async function dispatchMenuCommand(contents, command) {
     // Native menu accelerators consume the key event. Finish inline editing in
     // the renderer, but grant fullscreen only when the canvas is active.
     try {
-      await contents.executeJavaScript(PRESENT_FULLSCREEN_SCRIPT, true);
+      if (!hasAudienceDisplay())
+        await contents.executeJavaScript(PRESENT_FULLSCREEN_SCRIPT, true);
     } catch {
       // Presentation remains usable when the window cannot enter fullscreen.
     }

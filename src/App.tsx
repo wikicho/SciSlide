@@ -1,19 +1,14 @@
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import type {
-  ComponentProps,
   CSSProperties,
-  DragEvent as ReactDragEvent,
-  PointerEvent,
-  ReactNode,
   RefObject,
 } from "react";
 import {
@@ -21,16 +16,9 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
-  ChevronDown,
-  ChevronLeft,
   ChevronRight,
-  Circle,
   Copy,
   ClipboardPaste,
-  Scissors,
-  BookOpen,
-  FilePlus2,
-  FolderOpen,
   ImagePlus,
   History,
   Video,
@@ -39,36 +27,25 @@ import {
   Maximize2,
   Plus,
   Presentation,
-  Redo2,
   Save,
   Settings2,
   Square,
   Trash2,
   Type,
-  Undo2,
   X,
   AlignLeft,
   AlignCenter,
   AlignRight,
-  GripVertical,
   MousePointer2,
   Sigma,
-  CircleHelp,
-  Sparkles,
-  Minus,
-  ArrowUpRight,
   Group,
   Ungroup,
-  Magnet,
   ChartNoAxesCombined,
   Workflow,
 } from "lucide-react";
 import {
   createDemoDeck,
   newId,
-  DEFAULT_PAGE_NUMBERS,
-  MIN_SLIDE_TRANSITION_DURATION_MS,
-  MAX_SLIDE_TRANSITION_DURATION_MS,
   validateDeck,
 } from "./lib/model";
 import type {
@@ -81,26 +58,18 @@ import type {
   ShapeObject,
   VideoObject,
   FigureObject,
-  SlideTransition,
 } from "./lib/model";
 import {
   buildDeckArchive,
   readDeckArchive,
   importFigure,
   importVideo,
-  MAX_VIDEO_BYTES,
   downloadBlob,
   loadRecovery,
 } from "./lib/persistence";
 import { renderEquation, FONT_OPTIONS } from "./lib/equations";
 import { exportDeckPdf, exportSlideSvg } from "./lib/export";
 import { exportDeckPptx } from "./lib/export-pptx";
-import {
-  adjacentMainSlide,
-  maxBuildStep,
-  nextBuildStep,
-  previousBuildStep,
-} from "./lib/presentation";
 import { objectMotionKey } from "./lib/slide-motion";
 import { cloneDeck, pruneUnusedAssets, sameDocument } from "./lib/deck-editing";
 import {
@@ -130,52 +99,25 @@ import { SelectionSummary } from "./components/SelectionSummary";
 import { traverseObjects } from "./lib/object-traversal";
 import { matchPlaybackShortcut } from "./lib/playback-shortcuts";
 import { FigureTools } from "./components/FigureTools";
-import { ChartDialog } from "./components/ChartDialog";
-import { DiagramDialog } from "./components/DiagramDialog";
 import {
-  readFigureChart,
-  renderChartSvg,
-  type ScientificChart,
-} from "./lib/scientific-chart";
-import {
-  readFigureDiagram,
-  renderDiagramSvg,
-  type DiagramDefinition,
-} from "./lib/diagram";
+  EditorDialogs,
+  type EditorDialogsProps,
+  type FigureEditorState,
+} from "./components/EditorDialogs";
+import { readFigureChart } from "./lib/scientific-chart";
+import { readFigureDiagram } from "./lib/diagram";
+import { readFigureFeynmanDiagram } from "./lib/feynman-diagram-model";
 import { createFigureInset } from "./lib/figure-editing";
-import { EquationLibraryDialog } from "./components/EquationLibraryDialog";
 import { createLibraryEquationObject } from "./lib/equation-library";
 import type { EquationLibraryEntry } from "./lib/equation-library";
-import {
-  clearWorkspaceRecovery,
-  loadWorkspaceRecovery,
-  saveWorkspaceRecovery,
-} from "./lib/workspace-recovery";
+import { clearWorkspaceRecovery } from "./lib/workspace-recovery";
 import type {
   EquationDraft,
   RecoveredEquationDraft,
   RecoveryContext,
+  WorkspaceRecovery,
 } from "./lib/workspace-recovery";
 import {
-  presenterChannelName,
-  isPresenterAction,
-  readPresenterInk,
-  readPresenterPointer,
-} from "./lib/presenter";
-import type {
-  PresenterAction,
-  PresenterMessage,
-  PresenterPointer,
-  PresenterInk,
-  PresenterState,
-} from "./lib/presenter";
-import { PresenterDisplay } from "./components/PresenterApp";
-import {
-  browserAudienceDisplay,
-  type AudienceDisplay,
-} from "./lib/presentation-displays";
-import {
-  shapeFromDrag,
   isLineShape,
   lineWorldEndpoints,
   moveLineEndpoint,
@@ -187,29 +129,20 @@ import {
   cleanupGroups,
   cloneObjectsWithGroups,
   duplicateSelectedObjects,
-  objectBounds,
-  selectionBounds,
 } from "./lib/drawing";
-import {
-  getGroupTransformSelection,
-  groupScaleLimits,
-  rotateGroupSelection,
-  scaleGroupSelection,
-  type GroupTransformSelection,
-} from "./lib/group-transform";
-import { snapMove, snapResize, type SmartGuide } from "./lib/smart-guides";
-import { SlideScene } from "./components/SlideScene";
-import { PlaybackScene } from "./components/PlaybackScene";
-import { PresentationPenControls, usePresentationPen } from "./components/PresentationPen";
-import { BackupSlideControls } from "./components/BackupSlideControls";
-import { SlideMasterControls } from "./components/SlideMasterControls";
-import { setSlideMaster, synchronizeSlideMasters } from "./lib/slide-masters";
+import { rotateGroupSelection, scaleGroupSelection } from "./lib/group-transform";
+import { CanvasStage } from "./components/CanvasStage";
+import { isTextInput } from "./lib/editor-input";
+import { EditorPresentation } from "./components/EditorPresentation";
+import { DocumentInspector } from "./components/DocumentInspector";
+import { Field } from "./components/Field";
 import { CommitNumberInput } from "./components/CommitNumberInput";
 import { InlineEquationDialog } from "./components/InlineEquationDialog";
 import { inlineMathFont } from "./lib/inline-math";
-import { effectiveTextFontFamily, useDeckTextFont } from "./lib/text-fonts";
+import { effectiveTextFontFamily, inheritDeckTextFont } from "./lib/text-fonts";
 import { EquationEditorDialog } from "./components/EquationEditorDialog";
-import { ToolbarMenu } from "./components/ToolbarMenu";
+import { EditorToolbar } from "./components/EditorToolbar";
+import { IconButton } from "./components/IconButton";
 import { SpeakerNotes } from "./components/SpeakerNotes";
 import { InspectorTabs, type InspectorTab } from "./components/InspectorTabs";
 import { PanelResizeHandle } from "./components/PanelResizeHandle";
@@ -219,12 +152,9 @@ import {
   getInlineEquationEdit,
 } from "./lib/inline-math-editing";
 import { SlideList } from "./components/SlideList";
-import { MathSupportDialog } from "./components/MathSupportDialog";
-import { SlideTemplateDialog } from "./components/SlideTemplateDialog";
 import { TextFormattingTools } from "./components/TextFormattingTools";
 import { continueBulletLine, rebaseTextStyles } from "./lib/text-formatting";
 import type { TextStyleRange } from "./lib/model";
-import { UserLayoutDialog } from "./components/UserLayoutDialog";
 import {
   captureUserSlideLayout,
   instantiateUserSlideLayout,
@@ -234,20 +164,15 @@ import {
 } from "./lib/user-layouts";
 import type { UserSlideLayout } from "./lib/user-layouts";
 import { ThemeChooser } from "./components/ThemeChooser";
-import { SaveChangesDialog } from "./components/SaveChangesDialog";
-import { PptxImportReport } from "./components/PptxImportReport";
 import type { PptxImportWarning } from "./lib/import-pptx";
-import { RecoveryHistoryDialog } from "./components/RecoveryHistoryDialog";
 import {
   listDocumentRecoveries,
   loadDocumentRecovery,
-  saveDocumentRecovery,
   deleteDocumentRecovery,
 } from "./lib/recovery-history";
 import type { DocumentRecoverySummary } from "./lib/recovery-history";
 import { getFigureExportWarnings } from "./lib/figure-export-compatibility";
 import { FigureExportNotice } from "./components/FigureExportNotice";
-import { KeyboardShortcutsDialog } from "./components/KeyboardShortcutsDialog";
 import {
   getKeyboardPlatform,
   getShortcut,
@@ -278,13 +203,20 @@ import {
   selectedMediaPlaceholder,
 } from "./lib/media-placeholders";
 import type { LayoutPlaceholderKind } from "./lib/media-placeholders";
-import { AIDraftDialog, aiAnchorFingerprint } from "./components/AIDraftDialog";
-import type { AIDraftApplication } from "./components/AIDraftDialog";
+import { aiAnchorFingerprint, type AIDraftApplication } from "./lib/ai-draft-anchor";
 import type { EquationFontId } from "./lib/equations";
 import { desktop, DEFAULT_LOCAL_PREAMBLE } from "./lib/desktop";
-import type { DesktopCommand, TexCapabilities } from "./lib/desktop";
+import type { DesktopCommand } from "./lib/desktop";
 import { localTexInputFingerprint } from "./lib/equation-renderer";
-import { sanitizeLocalEquationSvg } from "./lib/local-equation-svg";
+import { useLocalTexCompiler } from "./hooks/useLocalTexCompiler";
+import { useCanvasGestures } from "./hooks/useCanvasGestures";
+import { useDocumentHistory } from "./hooks/useDocumentHistory";
+import { usePresentationSession } from "./hooks/usePresentationSession";
+import {
+  activeEquationDrafts,
+  useRecoverySync,
+  type FileCheckpoint,
+} from "./hooks/useRecoverySync";
 import {
   assertEquationDocumentLimits,
   MAX_EQUATION_SOURCE_CHARACTERS,
@@ -292,11 +224,6 @@ import {
   moveLeadingPackagesToPreamble,
 } from "./lib/local-tex-draft";
 
-const PdfFigureDialog = lazy(() =>
-  import("./components/PdfFigureDialog").then((module) => ({
-    default: module.PdfFigureDialog,
-  })),
-);
 const FIGURE_FILE_TYPES =
   ".pdf,.svg,.png,.jpg,.jpeg,application/pdf,image/svg+xml,image/png,image/jpeg";
 type FigureImportTarget = {
@@ -308,123 +235,10 @@ type FigureImportTarget = {
   placeholderId?: string;
 };
 type PdfFigureRequest = FigureImportTarget & { file: File };
-type FigureEditorRequest = FigureImportTarget & (
-  | { kind: "chart"; initial?: ScientificChart }
-  | { kind: "diagram"; initial?: DiagramDefinition }
-);
-
-interface PresentationWindow {
-  role: "audience" | "presenter";
-  url: string;
-  channel: BroadcastChannel;
-  popup: Window;
-  startedAt: number;
-  lastDeck: Deck | null;
-  lastPointer: PresenterPointer | null;
-  lastInk: PresenterInk | null;
-  unwatch?: () => void;
-}
-
-function publishPlayback(
-  connection: PresentationWindow,
-  deck: Deck,
-  position: Omit<PresenterState, "startedAt">,
-  needsDeck = false,
-) {
-  const state = { ...position, startedAt: connection.startedAt };
-  if (!needsDeck && connection.lastDeck === deck) {
-    connection.channel.postMessage({
-      type: "state",
-      state,
-    } satisfies PresenterMessage);
-    return;
-  }
-  const snapshot =
-    connection.role === "audience"
-      ? {
-          ...deck,
-          slides: deck.slides.map((slide) => ({ ...slide, notes: "" })),
-        }
-      : deck;
-  connection.channel.postMessage({
-    type: "deck",
-    deck: snapshot,
-    state,
-  } satisfies PresenterMessage);
-  connection.lastDeck = deck;
-}
-
-type PointerSink = (pointer: PresenterPointer | null) => void;
-type InkSink = (ink: PresenterInk | null) => void;
-
-/** Keep audience pointer updates local to playback rather than the editor. */
-function LocalAudienceScene({
-  sink,
-  inkSink,
-  ...scene
-}: ComponentProps<typeof PlaybackScene> & {
-  sink: RefObject<PointerSink | null>;
-  inkSink: RefObject<InkSink | null>;
-}) {
-  const [pointer, setPointer] = useState<PresenterPointer | null>(null);
-  const [remoteInk, setRemoteInk] = useState<PresenterInk | null>(null);
-  useLayoutEffect(() => {
-    sink.current = setPointer;
-    inkSink.current = setRemoteInk;
-    return () => {
-      sink.current = null;
-      inkSink.current = null;
-    };
-  }, [sink, inkSink]);
-  return <PlaybackScene {...scene} pointer={pointer} ink={remoteInk ?? scene.ink} />;
-}
-
-type LocalRender = NonNullable<
-  NonNullable<EquationObject["localTex"]>["render"]
->;
+type FigureEditorRequest = FigureImportTarget & FigureEditorState;
 
 const clone = <T,>(v: T): T => structuredClone(v);
 const numeric = (n: number) => Math.round(n * 10) / 10;
-function isTextInput(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  const field = target.closest(
-    "input,textarea,select,[contenteditable]:not([contenteditable='false'])",
-  );
-  if (field instanceof HTMLInputElement)
-    return ![
-      "checkbox",
-      "radio",
-      "range",
-      "color",
-      "file",
-      "button",
-      "image",
-      "submit",
-      "reset",
-      "hidden",
-    ].includes(field.type);
-  return !!field;
-}
-function isCanvasTextEditor(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLTextAreaElement &&
-    target.classList.contains("inline-text-editor")
-  );
-}
-/** Retain deleted objects' drafts in memory for Undo, but exclude them from the active document. */
-function activeEquationDrafts(deck: Deck, drafts: RecoveredEquationDraft[]) {
-  return drafts.filter(
-    (entry) =>
-      entry.deckId === deck.id &&
-      deck.slides
-        .find((slide) => slide.id === entry.slideId)
-        ?.objects.some(
-          (object) =>
-            object.id === entry.equationId && object.type === "equation",
-        ),
-  );
-}
 function isEquationShortcutTarget(target: EventTarget | null): boolean {
   const element = target instanceof Element ? target : null;
   if (
@@ -439,42 +253,6 @@ function isEquationShortcutTarget(target: EventTarget | null): boolean {
     )
   );
 }
-function IconButton({
-  title,
-  onClick,
-  children,
-  disabled = false,
-  active = false,
-  ariaLabel,
-}: {
-  title: string;
-  onClick: () => void;
-  children: ReactNode;
-  disabled?: boolean;
-  active?: boolean;
-  ariaLabel?: string;
-}) {
-  return (
-    <button
-      className={`icon-button ${active ? "active" : ""}`}
-      title={title}
-      aria-label={ariaLabel ?? title}
-      onClick={onClick}
-      disabled={disabled}
-    >
-      {children}
-    </button>
-  );
-}
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="field">
-      <span>{label}</span>
-      {children}
-    </label>
-  );
-}
-
 export default function App() {
   const [keyboardPlatform] = useState(() =>
     getKeyboardPlatform(desktop?.platform),
@@ -497,7 +275,6 @@ export default function App() {
   const workspaceActive = useRef(false);
   const documentSession = useRef(0);
   const recoverySessionId = useRef(newId());
-  const lastHistoryError = useRef("");
   const [showRecoveryHistory, setShowRecoveryHistory] = useState(false);
   const [historyEntries, setHistoryEntries] = useState<
     DocumentRecoverySummary[]
@@ -506,7 +283,6 @@ export default function App() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState("");
-  const [historySaveError, setHistorySaveError] = useState("");
   const historyRequest = useRef(0);
   const transitioning = useRef(false);
   const savingDocument = useRef(false);
@@ -552,12 +328,6 @@ export default function App() {
     deckId: string;
     id: DeckSlideLayoutId;
   } | null>(null);
-  type FileCheckpoint = {
-    deck: Deck;
-    kind: "saved" | "downloaded" | "opened";
-    name: string;
-    recovered?: true;
-  };
   const [lastFileSave, setLastFileSave] = useState<FileCheckpoint | null>(null);
   // Save acknowledgements must also be visible to a close event before React
   // has rendered the new badge or an older autosave callback has finished.
@@ -584,79 +354,18 @@ export default function App() {
   const textContentComposing = useRef(false);
   const textContentRef = useRef<HTMLTextAreaElement>(null);
   const canvasTextRef = useRef<HTMLTextAreaElement>(null);
-  const [recoveryLoaded, setRecoveryLoaded] = useState(false);
   const [showEquationLibrary, setShowEquationLibrary] = useState(false);
   const [equationEditorId, setEquationEditorId] = useState<string | null>(null);
   const [equationApplying, setEquationApplying] = useState(false);
   const equationApplyingRef = useRef(false);
   const [pdfFigure, setPdfFigure] = useState<PdfFigureRequest | null>(null);
-  const [dropActive, setDropActive] = useState(false);
   const [pptxImportWarnings, setPptxImportWarnings] = useState<
     PptxImportWarning[]
   >([]);
-  const fileDragDepth = useRef(0);
   const closePdfFigure = useCallback(() => setPdfFigure(null), []);
-  const [displayWindow, setDisplayWindow] = useState<PresentationWindow | null>(
-    null,
-  );
-  const displayRequest = useRef<Promise<AudienceDisplay | null> | null>(null);
   const pasteSequence = useRef({ deckId: "", slideId: "", count: 0 });
-  const recoveryWritable = useRef(false);
   const recoveredDrafts = useRef<RecoveredEquationDraft[]>([]);
-  const saveWorkspaceSnapshot = useCallback(
-    (snapshot: Deck, drafts: RecoveredEquationDraft[], scope = workspaceId) =>
-      scope === undefined
-        ? saveWorkspaceRecovery(snapshot, drafts, recoveryContextFor(snapshot))
-        : saveWorkspaceRecovery(
-            snapshot,
-            drafts,
-            scope,
-            recoveryContextFor(snapshot),
-          ),
-    [recoveryContextFor, workspaceId],
-  );
-  const saveHistorySnapshot = useCallback(
-    async (id: string, snapshot: Deck, drafts: RecoveredEquationDraft[]) => {
-      const context = recoveryContextFor(snapshot);
-      // A matching native file already holds this revision. History is still
-      // needed for local-only drafts and for unconfirmed browser downloads.
-      if (context.file && context.file.kind !== "downloaded" && !drafts.length)
-        return;
-      await saveDocumentRecovery(id, snapshot, drafts, context);
-    },
-    [recoveryContextFor],
-  );
   const [draftRevision, setDraftRevision] = useState(0);
-  const presentationWindow = useRef<PresentationWindow | null>(null);
-  const localAudiencePointer = useRef<PointerSink | null>(null);
-  const localAudienceInk = useRef<InkSink | null>(null);
-  const presenterControls = useRef<
-    (action: PresenterAction, skipTransition?: boolean) => void
-  >(() => {});
-  const backupControls = useRef<(id: string | null) => void>(() => {});
-  const presenterState = useRef<Omit<PresenterState, "startedAt">>({
-    slideId: "",
-    step: 0,
-  });
-  const publishPresenterPointer = useCallback<PointerSink>((pointer) => {
-    const connection = presentationWindow.current;
-    if (
-      connection?.role !== "audience" ||
-      (pointer
-        ? pointer.slideId !== presenterState.current.slideId
-        : !connection.lastPointer)
-    )
-      return;
-    connection.lastPointer = pointer;
-    const message: PresenterMessage = { type: "pointer", pointer };
-    connection.channel.postMessage(message);
-  }, []);
-  const publishPresenterInk = useCallback((ink: PresenterInk) => {
-    const connection = presentationWindow.current;
-    if (connection?.role !== "audience" || ink.slideId !== presenterState.current.slideId) return;
-    connection.lastInk = ink.strokes.length ? ink : null;
-    connection.channel.postMessage({ type: "ink", ink } satisfies PresenterMessage);
-  }, []);
   const replaceFigureInput = useRef<HTMLInputElement>(null);
   const replaceFigureTarget = useRef<{
     session: number;
@@ -668,37 +377,22 @@ export default function App() {
   deckRef.current = deck;
   const [slideId, setSlideId] = useState(deck.slides[0].id),
     [selected, setSelected] = useState<string[]>([]);
-  const [preview, setPreview] = useState<Record<string, SlideObject>>({});
-  const [drawingTool, setDrawingTool] = useState<ShapeObject["shape"] | null>(
-    null,
-  );
-  const [draftShape, setDraftShape] = useState<ShapeObject | undefined>();
   const [smartGuides, setSmartGuides] = useState(true);
-  const [guides, setGuides] = useState<SmartGuide[]>([]);
   const [metrics, setMetrics] = useState<
     Record<string, { width: number; height: number }>
   >({});
-  const undo = useRef<Deck[]>([]),
-    redo = useRef<Deck[]>([]),
-    lastCommit = useRef({ key: "", time: 0 });
-  const [, setHistoryTick] = useState(0),
-    [toast, setToast] = useState(""),
-    [busy, setBusy] = useState(""),
-    [recoveryStatus, setRecoveryStatus] = useState("Local workspace");
+  const [toast, setToast] = useState(""),
+    [busy, setBusy] = useState("");
+  const notify = useCallback((message: string) => setToast(message), []);
   const [exportMenu, setExportMenu] = useState(false),
-    [presenting, setPresenting] = useState(false),
-    [presentationStep, setPresentationStep] = useState(0),
     [showHelp, setShowHelp] = useState(false),
     [showSlideTemplates, setShowSlideTemplates] = useState(false),
     [showAiDraft, setShowAiDraft] = useState(false),
     [showMathLibrary, setShowMathLibrary] = useState(false),
     [zoom, setZoom] = useState(100),
-    [grid, setGrid] = useState(false),
-    [fitWidth, setFitWidth] = useState(650);
+    [grid, setGrid] = useState(false);
   const [pdfBuildSteps, setPdfBuildSteps] = useState(false);
   const [pdfHandout, setPdfHandout] = useState(false);
-  const backupReturn = useRef<{ slideId: string; step: number } | null>(null);
-  const [skipSlideTransition, setSkipSlideTransition] = useState(false);
   const [userLayouts, setUserLayouts] = useState<UserSlideLayout[]>([]);
   const [showUserLayouts, setShowUserLayouts] = useState(false);
   const [figureEditor, setFigureEditor] = useState<FigureEditorRequest | null>(
@@ -752,83 +446,54 @@ export default function App() {
     [draftError, setDraftError] = useState(""),
     [draftFallbackCount, setDraftFallbackCount] = useState(0),
     [draftBusy, setDraftBusy] = useState(false);
-  const [draftTexRender, setDraftTexRender] = useState<
-      LocalRender | undefined
-    >(),
-    [compileBusy, setCompileBusy] = useState(false),
-    [texCapabilities, setTexCapabilities] = useState<TexCapabilities | null>(
-      null,
-    ),
-    [texDetectionError, setTexDetectionError] = useState(""),
-    [documentFilename, setDocumentFilename] = useState("");
-  const compileJob = useRef<string | null>(null);
+  const [documentFilename, setDocumentFilename] = useState("");
   const openingDesktopDocument = useRef(false);
   const pendingDesktopOpen = useRef(true);
   const [documentOpenRevision, setDocumentOpenRevision] = useState(0);
   const draftRef = useRef(draft);
   draftRef.current = draft;
-  const refreshTex = async (chooseDirectory = false) => {
-    setTexDetectionError("");
-    try {
-      const result = chooseDirectory
-        ? await desktop?.chooseTexDirectory?.()
-        : await desktop?.detectTex();
-      if (result) setTexCapabilities(result);
-    } catch (e) {
-      setTexDetectionError((e as Error).message);
-    }
-  };
-  useEffect(() => {
-    if (!desktop) return;
-    let live = true;
-    desktop
-      .detectTex()
-      .then((r) => {
-        if (live) setTexCapabilities(r);
-      })
-      .catch((e) => {
-        if (live) setTexDetectionError(String(e.message));
-      });
-    return () => {
-      live = false;
-    };
-  }, []);
-  useEffect(() => {
-    let live = true;
-    const initial = deckRef.current;
-    loadWorkspaceRecovery(workspaceId)
-      .then((recovery) => {
-        if (!live) return;
-        recoveryWritable.current = true;
-        if (recovery && deckRef.current === initial) {
-          setCanResumeWorkspace(true);
-          deckRef.current = recovery.deck;
-          setDeck(recovery.deck);
-          setSlideId(recovery.deck.slides[0].id);
-          recoveredDrafts.current = recovery.equationDrafts;
-          if (recovery.sessionId)
-            recoverySessionId.current = recovery.sessionId;
-          const checkpoint: FileCheckpoint | null = recovery.file
-            ? { deck: recovery.deck, ...recovery.file, recovered: true }
-            : null;
-          lastFileSaveRef.current = checkpoint;
-          recoveredWorkspace.current =
-            checkpoint || recovery.unsaved === true ? null : recovery.deck;
-          setLastFileSave(checkpoint);
-          setDocumentFilename(recovery.file?.name ?? "");
-          setDraftRevision((revision) => revision + 1);
-        }
-      })
-      .catch(() => {
-        if (live) setRecoveryStatus("Recovery unavailable");
-      })
-      .finally(() => {
-        if (live) setRecoveryLoaded(true);
-      });
-    return () => {
-      live = false;
-    };
-  }, []);
+  function restoreWorkspace(recovery: WorkspaceRecovery) {
+    setCanResumeWorkspace(true);
+    deckRef.current = recovery.deck;
+    setDeck(recovery.deck);
+    setSlideId(recovery.deck.slides[0].id);
+    recoveredDrafts.current = recovery.equationDrafts;
+    if (recovery.sessionId)
+      recoverySessionId.current = recovery.sessionId;
+    const checkpoint: FileCheckpoint | null = recovery.file
+      ? { deck: recovery.deck, ...recovery.file, recovered: true }
+      : null;
+    lastFileSaveRef.current = checkpoint;
+    recoveredWorkspace.current =
+      checkpoint || recovery.unsaved === true ? null : recovery.deck;
+    setLastFileSave(checkpoint);
+    setDocumentFilename(recovery.file?.name ?? "");
+    setDraftRevision((revision) => revision + 1);
+  }
+  const {
+    recoveryLoaded,
+    recoveryWritable,
+    recoveryStatus,
+    setRecoveryStatus,
+    historySaveError,
+    setHistorySaveError,
+    clearHistorySaveError,
+    saveHistorySnapshot,
+    saveWorkspaceSnapshot,
+  } = useRecoverySync({
+    workspaceId,
+    deck,
+    deckRef,
+    documentSession,
+    recoverySessionId,
+    recoveredDrafts,
+    draftRevision,
+    lastFileSave,
+    paused: showThemeChooser || showRecoveryHistory,
+    recoveryContextFor,
+    restoreWorkspace,
+    notify,
+  });
   const closeMathLibrary = useCallback(() => setShowMathLibrary(false), []);
   const closeAiDraft = useCallback(() => setShowAiDraft(false), []);
   const closeSlideTemplates = useCallback(
@@ -850,10 +515,39 @@ export default function App() {
     target.current?.focus();
   }, [inspectorVisible, objectListVisible, inspectorTab, selected]);
   const slide = deck.slides.find((s) => s.id === slideId) ?? deck.slides[0];
-  const localPen = usePresentationPen(slide.id, presenting && !displayWindow);
   const activeLayoutEdit = layoutEdit?.slideId === slide.id ? layoutEdit : null;
   const slideIndex = deck.slides.indexOf(slide),
     object = slide.objects.find((o) => o.id === selected[0]);
+  const activeEquation = object?.type === "equation" ? object : undefined;
+  const equationEditorOpen =
+    !!activeEquation && equationEditorId === activeEquation.id;
+  const hasOtherEditorDialog =
+    showRecoveryHistory ||
+    !!pptxImportWarnings.length ||
+    !!saveChanges ||
+    showHelp ||
+    showAiDraft ||
+    !!pdfFigure ||
+    showSlideTemplates ||
+    showMathLibrary ||
+    showEquationLibrary ||
+    showUserLayouts ||
+    !!figureEditor ||
+    !!inlineEquationEdit;
+  const hasEditorDialog = hasOtherEditorDialog || equationEditorOpen;
+  const activeSlideId = useRef(slide.id);
+  activeSlideId.current = slide.id;
+  const presentation = usePresentationSession({
+    deck,
+    deckRef,
+    slide,
+    slideIndex,
+    documentSession,
+    onSwitchSlide: switchSlide,
+    onStartPlayback: preparePlayback,
+    notify,
+  });
+  const { presenting, startPresent, closePopup: closePresentationPopup } = presentation;
   const currentChart = useMemo(
     () => object && readFigureChart(object),
     [object],
@@ -862,12 +556,12 @@ export default function App() {
     () => object && readFigureDiagram(object),
     [object],
   );
+  const currentFeynman = useMemo(
+    () => object && readFigureFeynmanDiagram(object),
+    [object],
+  );
   const selectedObjects = slide.objects.filter((o) => selected.includes(o.id));
   const multipleObjectsSelected = selectedObjects.length > 1;
-  const activeGroup = useMemo(
-    () => getGroupTransformSelection(slide.objects, selected, metrics),
-    [slide.objects, selected, metrics],
-  );
   const equationDraftCount = activeEquationDrafts(
     deck,
     recoveredDrafts.current,
@@ -895,189 +589,48 @@ export default function App() {
     inlineEquationEditRef.current = null;
     setInlineEquationEdit(null);
   }, [inlineEquationEdit, inlineEquationObject, slide.id]);
-  presenterState.current = {
-    slideId: slide.id,
-    step: presentationStep,
-    ...(skipSlideTransition && { skipTransition: true }),
-    ...(backupReturn.current && { resumeSlideId: backupReturn.current.slideId }),
-  };
-  const pageNumbers = {
-    ...DEFAULT_PAGE_NUMBERS,
-    ...deck.pageNumbers,
-    enabled: deck.pageNumbers?.enabled ?? false,
-  };
-  const gesture = useRef<{
-    mode:
-      | "drag"
-      | "resize"
-      | "draw"
-      | "endpoint"
-      | "group-scale"
-      | "group-rotate";
-    kind?: ShapeObject["shape"];
-    endpoint?: "start" | "end";
-    group?: GroupTransformSelection;
-    slideId: string;
-    deckId: string;
-    start: { x: number; y: number };
-    objects: SlideObject[];
-    metrics?: Record<string, { width: number; height: number }>;
-    current: Record<string, SlideObject>;
-    svg: SVGSVGElement;
-    pointerId: number;
-  } | null>(null);
-  const cancelGesture = useCallback(() => {
-    const g = gesture.current;
-    gesture.current = null;
-    setPreview({});
-    setDraftShape(undefined);
-    setGuides([]);
-    if (g?.svg.hasPointerCapture(g.pointerId))
-      g.svg.releasePointerCapture(g.pointerId);
-  }, []);
-  useEffect(() => {
-    cancelGesture();
-    setDrawingTool(null);
-  }, [slide.id, deck.id, cancelGesture]);
-  useLayoutEffect(() => {
-    const host = canvasRef.current;
-    if (!host) return;
-    const resize = () => {
-      // Scrollbars change clientWidth/clientHeight, and the fitted paper can
-      // in turn show or hide those scrollbars. Measure the stable border box.
-      const { width, height } = host.getBoundingClientRect();
-      const style = getComputedStyle(host);
-      const pixels = (value: string) => Number.parseFloat(value) || 0;
-      const w =
-        width -
-        pixels(style.paddingLeft) -
-        pixels(style.paddingRight) -
-        pixels(style.borderLeftWidth) -
-        pixels(style.borderRightWidth);
-      const h =
-        height -
-        pixels(style.paddingTop) -
-        pixels(style.paddingBottom) -
-        pixels(style.borderTopWidth) -
-        pixels(style.borderBottomWidth);
-      // Reserve the paper's two 1px borders and round down so that a
-      // fractional viewport never rounds the fitted paper into overflow.
-      const fit = Math.min(
-        w - 2,
-        ((h - 2) * deck.slideSize.width) / deck.slideSize.height,
-      );
-      setFitWidth(Math.max(1, Math.floor(fit)));
-    };
-    const observer = new ResizeObserver(resize);
-    observer.observe(host, { box: "border-box" });
-    window.addEventListener("resize", resize);
-    resize();
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", resize);
-    };
-  }, [
-    presenting,
-    recoveryLoaded,
-    showThemeChooser,
-    deck.slideSize.width,
-    deck.slideSize.height,
-  ]);
-  const notify = useCallback((message: string) => setToast(message), []);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(""), 4200);
     return () => clearTimeout(timer);
   }, [toast]);
-  useEffect(() => {
-    if (
-      !recoveryLoaded ||
-      !recoveryWritable.current ||
-      showThemeChooser ||
-      showRecoveryHistory
-    )
-      return;
-    let live = true;
-    const session = documentSession.current;
-    const historyId = recoverySessionId.current;
-    const drafts = structuredClone(
-      activeEquationDrafts(deck, recoveredDrafts.current),
-    );
-    setRecoveryStatus("Saving locally…");
-    const timer = setTimeout(() => {
-      if (session !== documentSession.current || !recoveryWritable.current)
-        return;
-      void saveHistorySnapshot(historyId, deck, drafts)
-        .then(() => {
-          if (!live || session !== documentSession.current) return;
-          lastHistoryError.current = "";
-          setHistorySaveError("");
-        })
-        .catch((error: Error) => {
-          if (!live || session !== documentSession.current) return;
-          setHistorySaveError(error.message);
-          if (lastHistoryError.current === error.message) return;
-          lastHistoryError.current = error.message;
-          notify(`Document history: ${error.message}`);
-        });
-      saveWorkspaceSnapshot(deck, drafts)
-        .then((storage) => {
-          if (live)
-            setRecoveryStatus(
-              storage === "indexeddb"
-                ? "Saved locally"
-                : "Saved locally · limited storage",
-            );
-        })
-        .catch(() => {
-          if (!live) return;
-          setRecoveryStatus("Recovery unavailable");
-          notify("자동 복구를 저장하지 못했습니다. 원본 파일로 저장해주세요.");
-        });
-    }, 700);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [
+  const {
+    commit,
+    change,
+    restore: restoreHistory,
+    reset: resetHistory,
+    availability: historyAvailability,
+  } = useDocumentHistory({ deckRef, setDeck, notify });
+  const {
+    activeGroup,
+    groupBounds,
+    groupLimits,
+    preview,
+    drawingTool,
+    setDrawingTool,
+    draftShape,
+    guides,
+    cancelGesture,
+    chooseDrawingTool,
+    startDrawing,
+    startGesture,
+    startObjectRotation,
+    startGroupGesture,
+    commitGroupTransform,
+  } = useCanvasGestures({
     deck,
-    draftRevision,
-    lastFileSave,
-    recoveryLoaded,
-    showThemeChooser,
-    showRecoveryHistory,
+    deckRef,
+    slide,
+    selected,
+    setSelected,
+    metrics,
+    grid,
+    smartGuides,
+    keyboardPlatform,
+    blocked: !!busy || hasEditorDialog,
+    change,
     notify,
-  ]);
-  const commit = useCallback((next: Deck, key = "") => {
-    try {
-      synchronizeSlideMasters(next, deckRef.current);
-    } catch (error) {
-      notify((error as Error).message);
-      return;
-    }
-    const now = Date.now();
-    if (
-      key !== lastCommit.current.key ||
-      !key ||
-      now - lastCommit.current.time > 650
-    ) {
-      undo.current.push(cloneDeck(deckRef.current));
-      if (undo.current.length > 60) undo.current.shift();
-    }
-    lastCommit.current = { key, time: now };
-    redo.current = [];
-    deckRef.current = next;
-    setDeck(next);
-    setHistoryTick((t) => t + 1);
-  }, [notify]);
-  const change = useCallback(
-    (fn: (d: Deck) => void, key = "") => {
-      const next = cloneDeck(deckRef.current);
-      fn(next);
-      commit(next, key);
-    },
-    [commit],
-  );
+  });
   const finishTextEditing = useCallback(
     (apply = true) => {
       inlineEquationEditRef.current = null;
@@ -1362,10 +915,6 @@ export default function App() {
     finishTextEditing();
     cancelGesture();
     setDrawingTool(null);
-    const from = direction === "undo" ? undo.current : redo.current,
-      to = direction === "undo" ? redo.current : undo.current;
-    const next = from.pop();
-    if (!next) return;
     const focusedCard = document.activeElement?.closest<HTMLButtonElement>(
       ".slide-list [data-slide-id]",
     );
@@ -1373,25 +922,46 @@ export default function App() {
     const focusedIndex = deckRef.current.slides.findIndex(
       (s) => s.id === focusedId,
     );
+    const next = restoreHistory(direction);
+    if (!next) return;
     const survivingId = next.slides.some((s) => s.id === focusedId)
       ? focusedId!
       : next.slides[
           Math.max(0, Math.min(next.slides.length - 1, focusedIndex - 1))
         ].id;
-    to.push(cloneDeck(deckRef.current));
-    deckRef.current = next;
-    setDeck(next);
     if (!next.slides.some((s) => s.id === slide.id)) setSlideId(survivingId);
     if (focusedCard) setTimeout(() => focusSlideCard(survivingId), 0);
     setSelected([]);
-    lastCommit.current = { key: "", time: 0 };
-    setHistoryTick((t) => t + 1);
   };
-  const activeEquation = object?.type === "equation" ? object : undefined;
+  const {
+    draftTexRender,
+    setDraftTexRender,
+    compileBusy,
+    texCapabilities,
+    texDetectionError,
+    refreshTex,
+    canCompileEquation,
+    compileLocalEquation,
+    cancelCompile,
+  } = useLocalTexCompiler({
+    draft,
+    draftRef,
+    equation: activeEquation,
+    documentSession,
+    editable: Boolean(
+      activeEquation?.visible &&
+        selected.length === 1 &&
+        !isObjectLocked(activeEquation, slide.objects) &&
+        !busy,
+    ),
+    onStart: setEquationEditorId,
+    onError: setDraftError,
+    notify,
+  });
   useEffect(() => {
     if (selected.length)
       setInspectorTab((tab) => (tab === "document" ? "style" : tab));
-  }, [selected.join(":"), deck.id, slide.id]);
+  }, [selected, deck.id, slide.id]);
   useEffect(() => {
     if (!window.matchMedia) return;
     const narrow = window.matchMedia("(max-width: 1000px)");
@@ -1404,8 +974,6 @@ export default function App() {
     narrow.addEventListener("change", closePanels);
     return () => narrow.removeEventListener("change", closePanels);
   }, []);
-  const equationEditorOpen =
-    !!activeEquation && equationEditorId === activeEquation.id;
   const openEquationEditor = (target: EquationObject) => {
     if (busy || !target.visible || isObjectLocked(target, slide.objects))
       return;
@@ -1416,10 +984,7 @@ export default function App() {
     setEquationEditorId(target.id);
   };
   const closeEquationEditor = () => {
-    const jobId = compileJob.current;
-    compileJob.current = null;
-    setCompileBusy(false);
-    if (jobId) void desktop?.cancelCompile(jobId).catch(() => undefined);
+    cancelCompile();
     setEquationEditorId(null);
     canvasRef.current?.focus({ preventScroll: true });
   };
@@ -1427,18 +992,6 @@ export default function App() {
     if (equationEditorId && equationEditorId !== activeEquation?.id)
       setEquationEditorId(null);
   }, [equationEditorId, activeEquation?.id]);
-  const canCompileEquation = Boolean(
-    desktop &&
-    activeEquation &&
-    selected.length === 1 &&
-    activeEquation.visible &&
-    !isObjectLocked(activeEquation, slide.objects) &&
-    draft.renderer === "local-latex" &&
-    texCapabilities?.available &&
-    texCapabilities.engines.some((engine) => engine.id === draft.engine) &&
-    !busy &&
-    !compileBusy,
-  );
   const setDraft = (next: EquationDraft, restoreTypography = false) => {
     const previous = draftRef.current;
     if (
@@ -1472,7 +1025,7 @@ export default function App() {
     ].slice(-200);
     setDraftRevision((revision) => revision + 1);
   };
-  useEffect(() => {
+  const restoreEquationDraft = useEffectEvent(() => {
     if (!activeEquation) return;
     const recovered = recoveredDrafts.current.find(
       (entry) =>
@@ -1496,7 +1049,14 @@ export default function App() {
       },
     );
     setDraftTexRender(activeEquation.localTex?.render);
+  });
+  // Restore on selection or persisted equation changes. A fresh object copy
+  // from an unrelated edit must not discard a newly compiled draft preview.
+  useEffect(() => {
+    restoreEquationDraft();
   }, [
+    deck.id,
+    slide.id,
     activeEquation?.id,
     activeEquation?.latex,
     activeEquation?.style.fontSetId,
@@ -1513,8 +1073,9 @@ export default function App() {
     deck.theme.equation.fontSize,
     deck.theme.equation.color,
   ]);
+  const equationDisplayMode = activeEquation?.displayMode;
   useEffect(() => {
-    if (!activeEquation) return;
+    if (equationDisplayMode === undefined) return;
     let live = true;
     if (draft.renderer === "local-latex") {
       setDraftBusy(false);
@@ -1523,7 +1084,7 @@ export default function App() {
         source: draft.latex,
         engine: draft.engine,
         preamble: draft.preamble,
-        displayMode: activeEquation.displayMode,
+        displayMode: equationDisplayMode,
         fontSize: draft.size,
         color: draft.color,
       });
@@ -1532,7 +1093,7 @@ export default function App() {
         setDraftError("");
       } else {
         setDraftSvg("");
-        setDraftError("수식을 컴파일한 뒤 Apply equation을 눌러주세요.");
+        setDraftError("Compile the equation, then select Apply equation.");
       }
       return;
     }
@@ -1544,7 +1105,7 @@ export default function App() {
         draft.font as EquationObject["style"]["fontSetId"] & string,
         draft.size,
         draft.color,
-        activeEquation.displayMode,
+        equationDisplayMode,
       )
         .then((r) => {
           if (live) {
@@ -1568,82 +1129,10 @@ export default function App() {
       live = false;
       clearTimeout(timer);
     };
-  }, [draft, draftTexRender, activeEquation?.id, activeEquation?.displayMode]);
-  useEffect(() => {
-    const previous = compileJob.current;
-    if (previous) {
-      compileJob.current = null;
-      setCompileBusy(false);
-      void desktop?.cancelCompile(previous).catch(() => {});
-    }
-  }, [draft, activeEquation?.id, activeEquation?.displayMode]);
-  const compileEquation = async () => {
-    if (
-      !desktop ||
-      !activeEquation ||
-      !canCompileEquation ||
-      compileJob.current ||
-      hasOtherEditorDialog ||
-      showThemeChooser ||
-      presenting
-    )
-      return;
-    try {
-      assertEquationDocumentLimits(draft.latex, draft.preamble);
-    } catch (error) {
-      setDraftError((error as Error).message);
-      notify((error as Error).message);
-      return;
-    }
-    const session = documentSession.current;
-    const jobId = newId();
-    setEquationEditorId(activeEquation.id);
-    compileJob.current = jobId;
-    setCompileBusy(true);
-    const snapshot = {
-      source: draft.latex,
-      engine: draft.engine,
-      preamble: draft.preamble,
-      displayMode: activeEquation.displayMode,
-      fontSize: draft.size,
-      color: draft.color,
-    };
-    try {
-      const result = await desktop.compileTex({ jobId, ...snapshot });
-      if (compileJob.current !== jobId || documentSession.current !== session)
-        return;
-      const current = draftRef.current;
-      if (
-        localTexInputFingerprint({
-          source: current.latex,
-          engine: current.engine,
-          preamble: current.preamble,
-          displayMode: snapshot.displayMode,
-          fontSize: current.size,
-          color: current.color,
-        }) !== localTexInputFingerprint(snapshot)
-      )
-        return;
-      setDraftTexRender({
-        svg: sanitizeLocalEquationSvg(result.svg),
-        width: result.width,
-        height: result.height,
-        inputFingerprint: localTexInputFingerprint(snapshot),
-        profile: result.profile,
-        warnings: result.warnings,
-      });
-      notify("LaTeX 컴파일을 마쳤습니다. Apply equation으로 반영하세요.");
-    } catch (e) {
-      if (compileJob.current === jobId) {
-        setDraftError((e as Error).message);
-        notify((e as Error).message);
-      }
-    } finally {
-      if (compileJob.current === jobId) {
-        compileJob.current = null;
-        setCompileBusy(false);
-      }
-    }
+  }, [draft, draftTexRender, activeEquation?.id, equationDisplayMode]);
+  const compileEquation = () => {
+    if (hasOtherEditorDialog || showThemeChooser || presenting) return;
+    return compileLocalEquation();
   };
   const onMetrics = useCallback(
     (id: string, width: number, height: number) =>
@@ -1684,7 +1173,7 @@ export default function App() {
                 !draftTexRender ||
                 draftTexRender.inputFingerprint !== fingerprint
               )
-                throw new Error("먼저 LaTeX 수식을 컴파일해주세요.");
+                throw new Error("Compile the LaTeX equation first.");
               return draftTexRender;
             })()
           : await renderEquation(
@@ -1740,7 +1229,7 @@ export default function App() {
           o.transform.height = r.height * (o.renderScale ?? 1);
         }
       });
-      notify("수식을 적용했습니다.");
+      notify("Equation applied.");
       closeEquationEditor();
     } catch (e) {
       setDraftError((e as Error).message);
@@ -1750,21 +1239,17 @@ export default function App() {
       setEquationApplying(false);
     }
   };
-  const switchSlide = (id: string) => {
+  function preparePlayback() {
     finishTextEditing();
     cancelGesture();
     setDrawingTool(null);
-    if (id !== presenterState.current.slideId) {
-      localAudiencePointer.current?.(null);
-      localAudienceInk.current?.(null);
-      if (presentationWindow.current) presentationWindow.current.lastInk = null;
-      publishPresenterPointer(null);
-    }
+  }
+  function switchSlide(id: string) {
+    preparePlayback();
+    presentation.resetForSlide(id);
     setSlideId(id);
-    setPresentationStep(0);
     setSelected([]);
-    setPreview({});
-  };
+  }
   const openUserLayouts = () => {
     finishTextEditing();
     layoutRequest.current++;
@@ -2056,7 +1541,7 @@ export default function App() {
     const index = current.slides.findIndex((s) => s.id === id);
     if (index < 0) return;
     if (current.slides.length === 1) {
-      notify("슬라이드는 하나 이상 필요합니다.");
+      notify("Keep at least one slide in the presentation.");
       return;
     }
     change((d) => {
@@ -2179,6 +1664,14 @@ export default function App() {
     if (o.type === "text") beginTextEditing(o);
     else if (o.type === "equation" && !inlineEquationEditRef.current)
       setEquationEditorId(o.id);
+  };
+  const openToolbarMediaPicker = (
+    input: RefObject<HTMLInputElement | null>,
+  ) => {
+    finishTextEditing();
+    cancelGesture();
+    setDrawingTool(null);
+    input.current?.click();
   };
   const insertLayoutPlaceholder = (kind: LayoutPlaceholderKind) => {
     finishTextEditing();
@@ -2443,7 +1936,7 @@ export default function App() {
       if (
         documentSession.current !== session ||
         deckRef.current.id !== currentDeckId ||
-        presenterState.current.slideId !== currentSlideId ||
+        activeSlideId.current !== currentSlideId ||
         !deckRef.current.slides.some((s) => s.id === currentSlideId)
       )
         return false;
@@ -2552,7 +2045,7 @@ export default function App() {
         notify(
           localDraftCount
             ? `Presentation saved. ${draftSaveNotice}`
-            : "프레젠테이션을 저장했습니다.",
+            : "Presentation saved.",
         );
       } else {
         downloadBlob(archive, suggestedName);
@@ -2567,7 +2060,7 @@ export default function App() {
         notify(
           localDraftCount
             ? `Download started. ${draftSaveNotice}`
-            : "다운로드를 시작했습니다. 브라우저 다운로드 폴더를 확인해주세요.",
+            : "Download started. Check your browser's downloads.",
         );
       }
       // A new inline edit may have started while packaging or the native write
@@ -2631,8 +2124,7 @@ export default function App() {
           activeEquationDrafts(deckRef.current, recoveredDrafts.current),
         );
         if (session === documentSession.current) {
-          lastHistoryError.current = "";
-          setHistorySaveError("");
+          clearHistorySaveError();
         }
         return true;
       } catch (error) {
@@ -2644,7 +2136,7 @@ export default function App() {
     }
     if (hasDrafts) {
       notify(
-        "적용 전 수식 초안이 있습니다. 파일에 저장하려면 먼저 적용하거나, Keep recovery and continue로 복구본을 보관해주세요.",
+        "Apply equation drafts before saving them to the file. To keep the drafts in local recovery, select Keep recovery and continue.",
       );
       return false;
     }
@@ -2665,18 +2157,10 @@ export default function App() {
     setLayoutBusy(false);
     setLayoutError("");
     recoverySessionId.current = newId();
-    lastHistoryError.current = "";
-    setHistorySaveError("");
-    const compileId = compileJob.current;
-    compileJob.current = null;
-    if (compileId)
-      void desktop?.cancelCompile(compileId).catch(() => undefined);
-    setCompileBusy(false);
+    clearHistorySaveError();
+    cancelCompile();
     finishTextEditing(false);
     cancelGesture();
-    undo.current = [];
-    redo.current = [];
-    lastCommit.current = { key: "", time: 0 };
     recoveredDrafts.current = structuredClone(equationDrafts);
     setDraftRevision((revision) => revision + 1);
     setEquationEditorId(null);
@@ -2685,9 +2169,7 @@ export default function App() {
     setMetrics({});
     setLayoutEdit(null);
     setZoom(100);
-    deckRef.current = next;
-    setDeck(next);
-    setHistoryTick((tick) => tick + 1);
+    resetHistory(next);
     switchSlide(next.slides[0].id);
     workspaceActive.current = true;
     setShowThemeChooser(false);
@@ -2727,8 +2209,7 @@ export default function App() {
             session === documentSession.current &&
             request === historyRequest.current
           ) {
-            lastHistoryError.current = "";
-            setHistorySaveError("");
+            clearHistorySaveError();
           }
         } catch (error) {
           preservationError = (error as Error).message;
@@ -2823,7 +2304,7 @@ export default function App() {
       notify("PowerPoint imported. Save as .scislide to keep your edits.");
     } else {
       replaceDocument(next, filename, nativePath ? "saved" : "opened");
-      notify("프레젠테이션을 불러왔습니다.");
+      notify("Presentation opened.");
     }
     return true;
   };
@@ -2935,6 +2416,7 @@ export default function App() {
         figure.assetId = asset.id;
         delete figure.metadata.scientificChart;
         delete figure.metadata.diagram;
+        delete figure.metadata.feynmanDiagram;
         Object.assign(figure.metadata, generated?.metadata);
         pruneUnusedAssets(d);
       });
@@ -3007,10 +2489,22 @@ export default function App() {
       slideId: slide.id,
       objectId: figure?.id,
     };
-    const request: FigureEditorRequest =
-      kind === "chart"
-        ? { ...target, kind, initial: figure && readFigureChart(figure) }
-        : { ...target, kind, initial: figure && readFigureDiagram(figure) };
+    let request: FigureEditorRequest;
+    switch (kind) {
+      case "chart":
+        request = { ...target, kind, initial: figure && readFigureChart(figure) };
+        break;
+      case "diagram":
+        request = { ...target, kind, initial: figure && readFigureDiagram(figure) };
+        break;
+      case "feynman":
+        request = {
+          ...target,
+          kind,
+          initial: figure && readFigureFeynmanDiagram(figure),
+        };
+        break;
+    }
     if (figure && !request.initial) return;
     finishTextEditing();
     cancelGesture();
@@ -3231,21 +2725,21 @@ export default function App() {
     );
     try {
       const snapshot = cloneDeck(deckRef.current);
-      if (kind === "pdf" && pdfHandout && !isPosterDeck(snapshot)) {
-        snapshot.slides = snapshot.slides.filter((item) => item.audienceUse !== "backup");
-        if (!snapshot.slides.length) throw new Error("No slides are included in the handout.");
-      }
+      const handout = pdfHandout && !isPosterDeck(snapshot);
       const blob =
-          kind === "pptx"
-            ? await exportDeckPptx(snapshot)
-            : kind === "pdf"
-              ? await (pdfBuildSteps
-                  ? exportDeckPdf(snapshot, { includeBuildSteps: true })
-                  : exportDeckPdf(snapshot))
-              : await exportSlideSvg(
-                  snapshot,
-                  snapshot.slides.find((s) => s.id === slide.id)!,
-                );
+        kind === "pptx"
+          ? await exportDeckPptx(snapshot)
+          : kind === "pdf"
+            ? await (pdfBuildSteps || handout
+                ? exportDeckPdf(snapshot, {
+                    ...(pdfBuildSteps && { includeBuildSteps: true }),
+                    ...(handout && { handout: true }),
+                  })
+                : exportDeckPdf(snapshot))
+            : await exportSlideSvg(
+                snapshot,
+                snapshot.slides.find((s) => s.id === slide.id)!,
+              );
       const suggestedName = `${snapshot.title}${kind === "svg" ? "-" + (slideIndex + 1) : ""}.${kind}`;
       if (desktop) {
         const result = await desktop.saveExport({
@@ -3253,10 +2747,10 @@ export default function App() {
           suggestedName,
           kind,
         });
-        if (result) notify(`${kind.toUpperCase()} 파일을 저장했습니다.`);
+        if (result) notify(`${kind.toUpperCase()} file saved.`);
       } else {
         downloadBlob(blob, suggestedName);
-        notify(`${kind.toUpperCase()} 다운로드를 시작했습니다.`);
+        notify(`${kind.toUpperCase()} download started.`);
       }
     } catch (e) {
       notify((e as Error).message);
@@ -3264,262 +2758,6 @@ export default function App() {
       setBusy("");
     }
   };
-  const beginPlayback = (localAudience: boolean) => {
-    finishTextEditing();
-    cancelGesture();
-    setDrawingTool(null);
-    setPresentationStep(0);
-    backupReturn.current = null;
-    setSkipSlideTransition(false);
-    setPresenting(true);
-    if (localAudience)
-      document.documentElement.requestFullscreen?.().catch(() => {});
-  };
-  const closeDisplayWindow = useCallback(() => {
-    const connection = presentationWindow.current;
-    if (!connection) return;
-    presentationWindow.current = null;
-    localAudiencePointer.current?.(null);
-    localAudienceInk.current?.(null);
-    connection.unwatch?.();
-    connection.channel.postMessage({
-      type: "ended",
-    } satisfies PresenterMessage);
-    if (!connection.popup.closed) connection.popup.close();
-    connection.channel.close();
-    setDisplayWindow(null);
-  }, []);
-  const stopPresent = useCallback(() => {
-    const localAudience = presentationWindow.current?.role !== "audience";
-    closeDisplayWindow();
-    setPresenting(false);
-    setPresentationStep(0);
-    setSkipSlideTransition(false);
-    if (localAudience && document.fullscreenElement)
-      document.exitFullscreen?.().catch(() => {});
-  }, [closeDisplayWindow]);
-  const nextPresentation = () => {
-    const next = nextBuildStep(slide, presentationStep);
-    if (next !== null) setPresentationStep(next);
-    else if (backupReturn.current) jumpToBackup(null);
-    else {
-      const target = adjacentMainSlide(deck.slides, slideIndex, 1);
-      if (target) switchSlide(target.id);
-    }
-  };
-  const previousPresentation = () => {
-    const previous = previousBuildStep(slide, presentationStep);
-    if (previous !== null) setPresentationStep(previous);
-    else if (backupReturn.current) jumpToBackup(null);
-    else {
-      const target = adjacentMainSlide(deck.slides, slideIndex, -1);
-      if (target) {
-        switchSlide(target.id);
-        setPresentationStep(maxBuildStep(target));
-      }
-    }
-  };
-  const jumpToBackup = (id: string | null) => {
-    if (id === null) {
-      const resume = backupReturn.current;
-      if (resume) {
-        backupReturn.current = null;
-        switchSlide(resume.slideId);
-        setPresentationStep(resume.step);
-      }
-      return;
-    }
-    const target = deckRef.current.slides.find((item) => item.id === id && item.audienceUse === "backup");
-    if (!target || id === presenterState.current.slideId) return;
-    backupReturn.current ??= { slideId: presenterState.current.slideId, step: presenterState.current.step };
-    switchSlide(id);
-  };
-  const updateSlideTransition = (transition?: SlideTransition) => {
-    change((next) => {
-      const target = next.slides.find((item) => item.id === slide.id)!;
-      if (transition) target.transition = transition;
-      else delete target.transition;
-    });
-  };
-  const openDisplayWindow = (
-    role: PresentationWindow["role"],
-    display?: AudienceDisplay,
-  ) => {
-    const previous = presentationWindow.current;
-    if (previous && !previous.popup.closed) {
-      previous.popup.focus();
-      return true;
-    }
-    closeDisplayWindow();
-    if (typeof BroadcastChannel === "undefined") {
-      notify("Presenter display is unavailable in this browser.");
-      return false;
-    }
-    const token = crypto.randomUUID();
-    const channel = new BroadcastChannel(presenterChannelName(token));
-    const url = new URL(window.location.href);
-    url.hash = `${role}=${token}`;
-    const popup = window.open(
-      url.href,
-      `SciSlide-${role}-${token}`,
-      display?.features ?? "popup,width=1100,height=800",
-    );
-    if (!popup) {
-      channel.close();
-      notify(
-        role === "presenter"
-          ? "Allow pop-up windows to open the presenter display."
-          : desktop
-            ? "The audience display is unavailable. Check the display connection and try Present again."
-            : "Allow pop-ups for SciSlide, then choose Present again to open the audience window.",
-      );
-      return false;
-    }
-    const connection: PresentationWindow = {
-      role,
-      url: url.href,
-      channel,
-      popup,
-      startedAt: Date.now(),
-      lastDeck: null,
-      lastPointer: null,
-      lastInk: null,
-    };
-    presentationWindow.current = connection;
-    setDisplayWindow(connection);
-    connection.unwatch = display?.watchDisconnect?.(stopPresent);
-    channel.onmessage = (event: MessageEvent<PresenterMessage>) => {
-      if (!event.data || presentationWindow.current !== connection) return;
-      if (event.data.type === "ready") {
-        publishPlayback(
-          connection,
-          deckRef.current,
-          presenterState.current,
-          event.data.needsDeck,
-        );
-        if (
-          event.data.needsDeck &&
-          connection.role === "audience" &&
-          connection.lastPointer?.slideId === presenterState.current.slideId
-        )
-          channel.postMessage({
-            type: "pointer",
-            pointer: connection.lastPointer,
-          } satisfies PresenterMessage);
-        if (event.data.needsDeck && connection.role === "audience" && connection.lastInk?.slideId === presenterState.current.slideId)
-          channel.postMessage({ type: "ink", ink: connection.lastInk } satisfies PresenterMessage);
-      } else if (event.data.type === "ink" && connection.role === "presenter") {
-        const ink = readPresenterInk(event.data.ink);
-        if (ink?.slideId === presenterState.current.slideId) localAudienceInk.current?.(ink);
-      } else if (
-        event.data.type === "pointer" &&
-        connection.role === "presenter"
-      ) {
-        const pointer = readPresenterPointer(event.data.pointer);
-        if (
-          pointer !== undefined &&
-          (pointer === null || pointer.slideId === presenterState.current.slideId)
-        )
-          localAudiencePointer.current?.(pointer);
-      } else if (
-        event.data.type === "jump" &&
-        connection.role === "presenter" &&
-        (typeof event.data.slideId === "string" || event.data.slideId === null)
-      ) {
-        backupControls.current(event.data.slideId);
-      } else if (
-        event.data.type === "action" &&
-        isPresenterAction(event.data.action)
-      )
-        presenterControls.current(event.data.action, event.data.skipTransition === true);
-    };
-    return true;
-  };
-  const startPresent = (withPresenter = false, fromStart = false) => {
-    if (displayRequest.current || presenting) return;
-    const launch = (display: AudienceDisplay | null) => {
-      const slides = deckRef.current.slides;
-      const position = slides.findIndex((item) => item.id === presenterState.current.slideId);
-      const first = adjacentMainSlide(slides, -1, 1);
-      const initial = fromStart ? first : slides[position]?.audienceUse === undefined
-        ? slides[position] ?? first : adjacentMainSlide(slides, position, 1) ?? first;
-      if (!initial) return notify("Mark a slide as Main to start presenting.");
-      if (display) {
-        if (openDisplayWindow("audience", display)) {
-          if (initial.id !== presenterState.current.slideId) switchSlide(initial.id);
-          beginPlayback(false);
-        }
-      } else if (!withPresenter || openDisplayWindow("presenter")) {
-        if (initial.id !== presenterState.current.slideId) switchSlide(initial.id);
-        beginPlayback(true);
-      }
-    };
-    if (desktop) {
-      launch(desktop.hasAudienceDisplay?.() ? { features: "popup" } : null);
-      return;
-    }
-    const request = browserAudienceDisplay();
-    if (!request) {
-      launch(null);
-      return;
-    }
-    const session = documentSession.current;
-    displayRequest.current = request;
-    void request.then((display) => {
-      if (displayRequest.current !== request) return;
-      displayRequest.current = null;
-      if (session === documentSession.current) launch(display);
-    });
-  };
-  presenterControls.current = (action, skipTransition = false) => {
-    if (action === "exit") return stopPresent();
-    setSkipSlideTransition(skipTransition);
-    if (action === "next") nextPresentation();
-    else if (action === "previous") previousPresentation();
-    else {
-      backupReturn.current = null;
-      const target = action === "first" ? adjacentMainSlide(deck.slides, -1, 1) : adjacentMainSlide(deck.slides, deck.slides.length, -1);
-      if (target) {
-        switchSlide(target.id);
-        if (action === "last") setPresentationStep(maxBuildStep(target));
-      }
-    }
-  };
-  backupControls.current = jumpToBackup;
-  useEffect(() => {
-    const connection = presentationWindow.current;
-    // The child requests its first snapshot after subscribing to the channel.
-    if (!connection?.lastDeck || !presenting) return;
-    publishPlayback(connection, deck, presenterState.current);
-  }, [deck, slide.id, presentationStep, presenting, skipSlideTransition]);
-  useEffect(() => {
-    if (!displayWindow) return;
-    const timer = setInterval(() => {
-      if (!displayWindow.popup.closed) return;
-      if (displayWindow.role === "audience") stopPresent();
-      else closeDisplayWindow();
-    }, 500);
-    return () => clearInterval(timer);
-  }, [displayWindow, closeDisplayWindow, stopPresent]);
-  useEffect(
-    () => () => {
-      displayRequest.current = null;
-      closeDisplayWindow();
-    },
-    [closeDisplayWindow],
-  );
-  useEffect(() => {
-    const onFullscreenChange = () => {
-      if (
-        !document.fullscreenElement &&
-        presentationWindow.current?.role !== "audience"
-      )
-        stopPresent();
-    };
-    document.addEventListener("fullscreenchange", onFullscreenChange);
-    return () =>
-      document.removeEventListener("fullscreenchange", onFullscreenChange);
-  }, [stopPresent]);
   const selectAllObjects = () =>
     setSelected(
       expandSelection(
@@ -3533,8 +2771,7 @@ export default function App() {
     const unlocked = editableSelection(slide.objects, selected);
     return {
       busy: !!busy,
-      canUndo: !!undo.current.length,
-      canRedo: !!redo.current.length,
+      ...historyAvailability(),
       canPaste: true, // External system content can be pasted without a prior copy here.
       hasSelection: !!selected.length,
       hasUnlockedSelection: !!unlocked.length,
@@ -3786,33 +3023,6 @@ export default function App() {
         break;
     }
   };
-  const hasOtherEditorDialog =
-    showRecoveryHistory ||
-    !!pptxImportWarnings.length ||
-    !!saveChanges ||
-    showHelp ||
-    showAiDraft ||
-    !!pdfFigure ||
-    showSlideTemplates ||
-    showMathLibrary ||
-    showEquationLibrary ||
-    showUserLayouts ||
-    !!figureEditor ||
-    !!inlineEquationEdit;
-  const hasEditorDialog = hasOtherEditorDialog || equationEditorOpen;
-  const acceptCanvasFileDrag = (event: ReactDragEvent<HTMLDivElement>) => {
-    if (
-      !Array.from(event.dataTransfer.types).includes("Files") ||
-      hasEditorDialog ||
-      busy
-    )
-      return;
-    if (event.type === "dragenter") fileDragDepth.current += 1;
-    if (isTextInput(event.target) && !isCanvasTextEditor(event.target)) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-    setDropActive(true);
-  };
   useEffect(
     () =>
       desktop?.onOpenDocument?.(() => {
@@ -3821,6 +3031,11 @@ export default function App() {
       }),
     [],
   );
+  const drainDesktopOpenRequests = useEffectEvent(async () => {
+    while (await openDesktopDocument(true)) {
+      /* Drain launch requests in order. */
+    }
+  });
   useEffect(() => {
     if (
       !desktop?.takeOpenDocument ||
@@ -3833,13 +3048,8 @@ export default function App() {
     )
       return;
     pendingDesktopOpen.current = false;
-    const openRequested = async () => {
-      while (await openDesktopDocument(true)) {
-        /* Drain launch requests in order. */
-      }
-    };
     // Pull after subscription so early Finder/launch events survive editor hydration.
-    void openRequested();
+    void drainDesktopOpenRequests();
   }, [recoveryLoaded, busy, hasEditorDialog, presenting, documentOpenRevision]);
   useEffect(() => {
     if (!desktop?.setCommandAvailability) return;
@@ -3991,7 +3201,7 @@ export default function App() {
         event.preventDefault();
         event.returnValue = "";
       }
-      presentationWindow.current?.popup.close();
+      closePresentationPopup();
     };
     document.addEventListener("visibilitychange", hidden);
     window.addEventListener("beforeunload", unload);
@@ -3999,7 +3209,16 @@ export default function App() {
       document.removeEventListener("visibilitychange", hidden);
       window.removeEventListener("beforeunload", unload);
     };
-  }, [finishTextEditing, lastFileSave, showRecoveryHistory]);
+  }, [
+    closePresentationPopup,
+    finishTextEditing,
+    lastFileSave,
+    recoveryWritable,
+    saveHistorySnapshot,
+    saveWorkspaceSnapshot,
+    showRecoveryHistory,
+    workspaceId,
+  ]);
   useEffect(() =>
     desktop?.onCloseDocument?.(() => {
       if (busy || transitioning.current) return;
@@ -4102,523 +3321,35 @@ export default function App() {
       document.removeEventListener("drop", preventNavigation);
     };
   }, []);
-  const saveChangesDialog = saveChanges && (
-    <SaveChangesDialog
-      title={deck.title || "Untitled presentation"}
-      allowRecovery
-      draftCount={equationDraftCount}
-      onChoose={(choice) => saveChanges.resolve(choice)}
-    />
-  );
-  const recoveryHistoryDialog = showRecoveryHistory && (
-    <RecoveryHistoryDialog
-      entries={historyEntries}
-      unavailableCount={historyUnavailable}
-      loading={historyLoading}
-      busy={historyBusy}
-      suspended={!!saveChanges}
-      error={historyError}
-      onClose={closeRecoveryHistory}
-      onRestore={(id) => void restoreHistoryDocument(id)}
-      onRemove={(id) => void removeHistoryDocument(id)}
-    />
-  );
-  const position = (
-    e: { clientX: number; clientY: number },
-    svg: SVGSVGElement,
-  ) => {
-    const r = svg.getBoundingClientRect();
-    return {
-      x: ((e.clientX - r.left) * deckRef.current.slideSize.width) / r.width,
-      y: ((e.clientY - r.top) * deckRef.current.slideSize.height) / r.height,
-    };
-  };
-  const chooseDrawingTool = (kind: ShapeObject["shape"] | null) => {
-    cancelGesture();
-    setDrawingTool(kind);
-    setSelected([]);
-  };
-  const startDrawing = (e: PointerEvent<SVGSVGElement>) => {
-    if (!drawingTool || e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    cancelGesture();
-    const svg = e.currentTarget;
-    const start = position(e, svg);
-    const initial = shapeFromDrag(drawingTool, start, start);
-    gesture.current = {
-      mode: "draw",
-      kind: drawingTool,
-      slideId: slide.id,
-      deckId: deck.id,
-      start,
-      objects: [initial],
-      current: {},
-      svg,
-      pointerId: e.pointerId,
-    };
-    setSelected([]);
-    setDraftShape(initial);
-    svg.setPointerCapture(e.pointerId);
-  };
-  const startGesture = (
-    e: PointerEvent<SVGGElement | SVGRectElement | SVGCircleElement>,
-    o: SlideObject,
-    mode: "drag" | "resize" | "endpoint",
-    endpoint?: "start" | "end",
-  ) => {
-    e.stopPropagation();
-    if (
-      mode === "resize" &&
-      o.type === "equation" &&
-      o.renderer === "local-latex"
-    )
-      return;
-    if (e.button !== 0 || busy || hasEditorDialog) return;
-    const svg = e.currentTarget.ownerSVGElement!;
-    if (mode !== "drag" && o.groupId) return;
-    const clicked = expandSelection(slide.objects, [o.id]);
-    let ids = selected.includes(o.id)
-      ? expandSelection(slide.objects, selected)
-      : clicked;
-    if (
-      mode === "drag" &&
-      (e.shiftKey ||
-        (keyboardPlatform === "mac" && e.metaKey && !e.ctrlKey && !e.altKey))
-    ) {
-      ids = selected.includes(o.id)
-        ? selected.filter((id) => !clicked.includes(id))
-        : expandSelection(slide.objects, [...selected, ...clicked]);
-      setSelected(ids);
-      return;
-    }
-    setSelected(ids);
-    if (isObjectLocked(o, slide.objects)) return;
-    const editable = editableSelection(slide.objects, ids);
-    const objects = slide.objects
-      .filter(
-        (v) =>
-          (mode !== "drag" ? v.id === o.id : editable.includes(v.id)) &&
-          !isObjectLocked(v, slide.objects),
-      )
-      .map((v) => {
-        const c = clone(v),
-          m = metrics[v.id];
-        if (
-          m &&
-          (v.type === "equation" ||
-            (v.type === "text" && v.autoFit === "content"))
-        ) {
-          c.transform.width = m.width;
-          c.transform.height = m.height;
+  const workspaceDialogs: Pick<
+    EditorDialogsProps,
+    "saveChanges" | "recoveryHistory"
+  > = {
+    saveChanges: saveChanges
+      ? {
+          title: deck.title || "Untitled presentation",
+          allowRecovery: true,
+          draftCount: equationDraftCount,
+          onChoose: saveChanges.resolve,
         }
-        return c;
-      });
-    gesture.current = {
-      mode,
-      endpoint,
-      slideId: slide.id,
-      deckId: deck.id,
-      start: position(e, svg),
-      objects,
-      metrics,
-      current: {},
-      svg,
-      pointerId: e.pointerId,
-    };
-    // Capturing a simple click on the SVG redirects its double-click away
-    // from the object. Capture object drags only once the pointer moves.
-    if (mode !== "drag") svg.setPointerCapture(e.pointerId);
+      : undefined,
+    recoveryHistory: showRecoveryHistory
+      ? {
+          entries: historyEntries,
+          unavailableCount: historyUnavailable,
+          loading: historyLoading,
+          busy: historyBusy,
+          suspended: !!saveChanges,
+          error: historyError,
+          onClose: closeRecoveryHistory,
+          onRestore: restoreHistoryDocument,
+          onRemove: removeHistoryDocument,
+        }
+      : undefined,
   };
-  const startGroupGesture = (
-    e: PointerEvent<SVGRectElement | SVGCircleElement>,
-    mode: "group-scale" | "group-rotate",
-  ) => {
-    const svg = e.currentTarget.ownerSVGElement;
-    if (e.button !== 0 || !svg || !activeGroup || busy || hasEditorDialog)
-      return;
-    e.preventDefault();
-    cancelGesture();
-    gesture.current = {
-      mode,
-      group: activeGroup,
-      slideId: slide.id,
-      deckId: deck.id,
-      start: position(e, svg),
-      objects: [...activeGroup.members],
-      current: {},
-      svg,
-      pointerId: e.pointerId,
-    };
-    svg.setPointerCapture(e.pointerId);
-  };
-  const commitGroupTransform = (
-    operation: (group: GroupTransformSelection) => SlideObject[],
-  ) => {
-    if (!activeGroup || busy || hasEditorDialog) return;
-    try {
-      const members = operation(activeGroup);
-      if (members === activeGroup.members) return;
-      const replacements = new Map(members.map((member) => [member.id, member]));
-      change((next) => {
-        const target = next.slides.find((item) => item.id === slide.id)!;
-        target.objects = target.objects.map(
-          (item) => replacements.get(item.id) ?? item,
-        );
-      });
-    } catch (error) {
-      notify((error as Error).message);
-    }
-  };
-  const groupPreview = gesture.current?.group ?? activeGroup;
-  let groupBounds = activeGroup?.bounds;
-  if (groupPreview && groupBounds && Object.keys(preview).length) {
-    const transformed = groupPreview.members.map(
-      (member) => preview[member.id] ?? member,
-    );
-    const transformedMetrics = Object.fromEntries(
-      groupPreview.members.flatMap((member) => {
-        const size = groupPreview.metrics?.[member.id];
-        if (!size) return [];
-        const current = preview[member.id] ?? member;
-        const scale = current.transform.width / member.transform.width;
-        return [[member.id, { width: size.width * scale, height: size.height * scale }]];
-      }),
-    );
-    groupBounds = selectionBounds(
-      transformed,
-      transformed.map((member) => member.id),
-      transformedMetrics,
-    ) ?? groupBounds;
-  }
-  const groupLimits = activeGroup ? groupScaleLimits(activeGroup) : null;
-  useEffect(() => {
-    const move = (e: globalThis.PointerEvent) => {
-      const g = gesture.current;
-      if (!g || e.pointerId !== g.pointerId) return;
-      if (!g.svg.isConnected || !g.svg.getBoundingClientRect().width) {
-        cancelGesture();
-        return;
-      }
-      const p = position(e, g.svg);
-      let dx = p.x - g.start.x,
-        dy = p.y - g.start.y;
-      if (g.mode === "drag" && !g.svg.hasPointerCapture(g.pointerId)) {
-        const pixels =
-          (Math.hypot(dx, dy) * g.svg.getBoundingClientRect().width) /
-          deck.slideSize.width;
-        if (pixels < 3) return;
-        if (e.type === "pointermove") g.svg.setPointerCapture(g.pointerId);
-      }
-      const next: Record<string, SlideObject> = {};
-      if (g.group) {
-        const { bounds } = g.group;
-        const pivot = { x: bounds.x, y: bounds.y };
-        const center = {
-          x: bounds.x + bounds.width / 2,
-          y: bounds.y + bounds.height / 2,
-        };
-        try {
-          let members: SlideObject[];
-          if (g.mode === "group-scale") {
-            const diagonal = bounds.width ** 2 + bounds.height ** 2;
-            const factor = diagonal
-              ? 1 + (dx * bounds.width + dy * bounds.height) / diagonal
-              : 1;
-            const { min, max } = groupScaleLimits(g.group, pivot);
-            members = scaleGroupSelection(
-              g.group,
-              Math.max(min, Math.min(max, factor)),
-              pivot,
-            );
-          } else {
-            const angle = (point: typeof p) =>
-              Math.atan2(point.y - center.y, point.x - center.x);
-            const degrees = (((angle(p) - angle(g.start)) * 180) / Math.PI + 540) % 360 - 180;
-            members = rotateGroupSelection(
-              g.group,
-              e.shiftKey ? Math.round(degrees / 15) * 15 : degrees,
-            );
-          }
-          g.current = Object.fromEntries(members.map((member) => [member.id, member]));
-          setPreview(g.current);
-        } catch {
-          // Keep the last valid preview if an extreme rotation exceeds model coordinates.
-        }
-        return;
-      }
-      if (g.mode === "draw") {
-        let end = {
-          x: Math.max(0, Math.min(deck.slideSize.width, p.x)),
-          y: Math.max(0, Math.min(deck.slideSize.height, p.y)),
-        };
-        if (grid)
-          end = {
-            x: Math.round(end.x / 20) * 20,
-            y: Math.round(end.y / 20) * 20,
-          };
-        if (e.shiftKey) {
-          const x = end.x - g.start.x,
-            y = end.y - g.start.y;
-          if (g.kind === "line" || g.kind === "arrow") {
-            const angle =
-              Math.round(Math.atan2(y, x) / (Math.PI / 4)) * (Math.PI / 4);
-            const length = Math.hypot(x, y);
-            end = {
-              x: g.start.x + Math.cos(angle) * length,
-              y: g.start.y + Math.sin(angle) * length,
-            };
-          } else {
-            const size = Math.max(Math.abs(x), Math.abs(y));
-            end = {
-              x: g.start.x + (x < 0 ? -size : size),
-              y: g.start.y + (y < 0 ? -size : size),
-            };
-          }
-        }
-        const shape = shapeFromDrag(g.kind!, g.start, end);
-        shape.id = g.objects[0].id;
-        g.current = { [shape.id]: shape };
-        setDraftShape(shape);
-        return;
-      }
-      if (g.mode === "endpoint") {
-        const o = g.objects[0];
-        if (!isLineShape(o)) return;
-        let end = grid
-          ? { x: Math.round(p.x / 20) * 20, y: Math.round(p.y / 20) * 20 }
-          : p;
-        if (e.shiftKey) {
-          const points = lineWorldEndpoints(o);
-          const fixed = g.endpoint === "start" ? points.end : points.start;
-          const x = end.x - fixed.x,
-            y = end.y - fixed.y;
-          const angle =
-            Math.round(Math.atan2(y, x) / (Math.PI / 4)) * (Math.PI / 4);
-          const length = Math.hypot(x, y);
-          end = {
-            x: fixed.x + Math.cos(angle) * length,
-            y: fixed.y + Math.sin(angle) * length,
-          };
-        }
-        g.current = { [o.id]: moveLineEndpoint(o, g.endpoint!, end) };
-        setPreview(g.current);
-        return;
-      }
-      const initialMetrics = g.metrics ?? metrics;
-      if (g.mode === "drag") {
-        if (grid) {
-          // Snap the selection as a unit so grouped members keep their offsets.
-          const origin = selectionBounds(
-            g.objects,
-            g.objects.map((o) => o.id),
-            initialMetrics,
-          );
-          if (origin) {
-            dx = Math.round((origin.x + dx) / 20) * 20 - origin.x;
-            dy = Math.round((origin.y + dy) / 20) * 20 - origin.y;
-          }
-          setGuides([]);
-        } else if (smartGuides && !e.altKey) {
-          const origin = selectionBounds(
-            g.objects.filter((o) => o.visible),
-            g.objects.map((o) => o.id),
-            initialMetrics,
-          );
-          if (origin) {
-            const ids = new Set(g.objects.map((o) => o.id));
-            const stationary = slide.objects.filter(
-              (o) => o.visible && !ids.has(o.id),
-            );
-            // Treat a group as one reference so spacing measures its outer box.
-            const units = new Map<string, SlideObject[]>();
-            for (const o of stationary) {
-              const key = o.groupId ? `group:${o.groupId}` : `object:${o.id}`;
-              units.set(key, [...(units.get(key) ?? []), o]);
-            }
-            const targets = [...units.values()].map((objects) =>
-              selectionBounds(
-                objects,
-                objects.map((o) => o.id),
-                initialMetrics,
-              )!,
-            );
-            const snap = snapMove(
-              origin,
-              { x: dx, y: dy },
-              targets,
-              deck.slideSize,
-              (6 * deck.slideSize.width) / g.svg.getBoundingClientRect().width,
-            );
-            dx = snap.dx;
-            dy = snap.dy;
-            setGuides(snap.guides);
-          } else setGuides([]);
-        } else setGuides([]);
-      } else setGuides([]);
-      for (const o of g.objects) {
-        const n = clone(o);
-        if (g.mode === "drag") {
-          n.transform.x = o.transform.x + dx;
-          n.transform.y = o.transform.y + dy;
-        } else {
-          if (n.type === "text" && n.autoFit === "content") delete n.autoFit;
-          const w = o.transform.width,
-            h =
-              o.type === "text"
-                ? Math.max(
-                    o.transform.height,
-                    initialMetrics[o.id]?.height ?? 0,
-                  )
-                : o.transform.height,
-            ratio = Math.max(0.1, (w + dx) / w);
-          if (o.type === "equation" && n.type === "equation")
-            n.style.fontSize = Math.max(
-              12,
-              Math.min(
-                180,
-                (o.style.fontSize ?? deck.theme.equation.fontSize) * ratio,
-              ),
-            );
-          else {
-            if (o.type === "text") {
-              // Materializing an automatic frame must keep rotated text in place.
-              const extraCenter = (h - o.transform.height) / 2;
-              const angle = (o.transform.rotation * Math.PI) / 180;
-              n.transform.x -= Math.sin(angle) * extraCenter;
-              n.transform.y += (Math.cos(angle) - 1) * extraCenter;
-            }
-            const preserveRatio =
-              o.type === "figure" || o.type === "video" || e.shiftKey;
-            const minWidth = preserveRatio ? Math.max(24, (24 * w) / h) : 24;
-            const width = Math.max(minWidth, w + dx);
-            const proposed = {
-              width,
-              height: preserveRatio ? (width * h) / w : Math.max(24, h + dy),
-            };
-            if (
-              smartGuides &&
-              !grid &&
-              !e.altKey &&
-              o.transform.rotation === 0
-            ) {
-              const targets = slide.objects
-                .filter(
-                  (target) =>
-                    target.visible &&
-                    target.id !== o.id &&
-                    !target.groupId &&
-                    target.transform.rotation === 0 &&
-                    target.type !== "equation" &&
-                    !isLineShape(target),
-                )
-                .map((target) =>
-                  objectBounds(target, initialMetrics[target.id]),
-                );
-              const snap = snapResize(
-                objectBounds(o, initialMetrics[o.id]),
-                proposed,
-                targets,
-                deck.slideSize,
-                (6 * deck.slideSize.width) /
-                  g.svg.getBoundingClientRect().width,
-                {
-                  aspectRatio: preserveRatio ? w / h : undefined,
-                  minWidth,
-                  minHeight: 24,
-                },
-              );
-              n.transform.width = snap.width;
-              n.transform.height = snap.height;
-              setGuides(snap.guides);
-            } else {
-              n.transform.width = proposed.width;
-              n.transform.height = proposed.height;
-            }
-          }
-        }
-        next[o.id] = n;
-      }
-      g.current = next;
-      setPreview(next);
-    };
-    const end = (e: globalThis.PointerEvent) => {
-      const g = gesture.current;
-      if (!g || e.pointerId !== g.pointerId) return;
-      if (!g.svg.isConnected || !g.svg.getBoundingClientRect().width) {
-        cancelGesture();
-        return;
-      }
-      const distance = Math.hypot(
-        position(e, g.svg).x - g.start.x,
-        position(e, g.svg).y - g.start.y,
-      );
-      if (g.mode === "draw" || Object.keys(g.current).length || distance > 0)
-        move(e);
-      gesture.current = null;
-      const currentSlide = deckRef.current.slides.find((s) => s.id === g.slideId);
-      const validDocument =
-        deckRef.current.id === g.deckId &&
-        currentSlide &&
-        (!g.group ||
-          g.group.members.every((member) => currentSlide.objects.includes(member)));
-      if (g.mode === "draw") {
-        const shape = Object.values(g.current)[0];
-        if (
-          validDocument &&
-          shape &&
-          distance >=
-            (4 * deck.slideSize.width) / g.svg.getBoundingClientRect().width
-        ) {
-          change((d) =>
-            d.slides.find((s) => s.id === g.slideId)!.objects.push(shape),
-          );
-          setSelected([shape.id]);
-          setDrawingTool(null);
-        }
-      } else if (
-        validDocument &&
-        Object.keys(g.current).length &&
-        g.objects.some(
-          (o) => JSON.stringify(o) !== JSON.stringify(g.current[o.id] ?? o),
-        )
-      )
-        change((d) => {
-          const s = d.slides.find((s) => s.id === g.slideId)!;
-          s.objects = s.objects.map((o) => g.current[o.id] ?? o);
-        });
-      setPreview({});
-      setDraftShape(undefined);
-      setGuides([]);
-      if (g.svg.hasPointerCapture(g.pointerId))
-        g.svg.releasePointerCapture(g.pointerId);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", end);
-    const cancel = (e: globalThis.PointerEvent) => {
-      if (gesture.current?.pointerId === e.pointerId) cancelGesture();
-    };
-    window.addEventListener("pointercancel", cancel);
-    window.addEventListener("lostpointercapture", cancel);
-    window.addEventListener("blur", cancelGesture);
-    return () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", end);
-      window.removeEventListener("pointercancel", cancel);
-      window.removeEventListener("lostpointercapture", cancel);
-      window.removeEventListener("blur", cancelGesture);
-    };
-  }, [
-    slide,
-    deck.id,
-    deck.slideSize,
-    change,
-    metrics,
-    deck.theme.equation.fontSize,
-    grid,
-    smartGuides,
-    cancelGesture,
-  ]);
+  const shortcutsDialog = showHelp
+    ? { platform: keyboardPlatform, onClose: () => setShowHelp(false) }
+    : undefined;
   useEffect(() => {
     const editable = (event: ClipboardEvent) =>
       isTextInput(event.target) || isTextInput(document.activeElement);
@@ -4724,7 +3455,7 @@ export default function App() {
         if (!playback) return;
         e.preventDefault();
         if (!playback.execute) return;
-        presenterControls.current(playback.action, e.repeat);
+        presentation.onAction(playback.action, e.repeat);
         return;
       }
       if (action) {
@@ -4882,8 +3613,7 @@ export default function App() {
   if (showThemeChooser)
     return (
       <>
-        {saveChangesDialog}
-        {recoveryHistoryDialog}
+        <EditorDialogs {...workspaceDialogs} />
         <ThemeChooser
           onChoose={createPresentation}
           onChoosePoster={(settings) =>
@@ -4910,12 +3640,7 @@ export default function App() {
             !!busy || !recoveryLoaded || showRecoveryHistory || !!saveChanges
           }
         />
-        {showHelp && (
-          <KeyboardShortcutsDialog
-            platform={keyboardPlatform}
-            onClose={() => setShowHelp(false)}
-          />
-        )}
+        <EditorDialogs shortcuts={shortcutsDialog} />
         <input
           hidden
           ref={openInput}
@@ -4937,97 +3662,17 @@ export default function App() {
       </>
     );
 
-  if (presenting && displayWindow?.role === "audience")
-    return (
-      <>
-        {saveChangesDialog}
-        {recoveryHistoryDialog}
-        <PresenterDisplay
-          deck={deck}
-          state={{
-            ...presenterState.current,
-            startedAt: displayWindow.startedAt,
-          }}
-          onAction={presenterControls.current}
-          onJumpToSlide={jumpToBackup}
-          onPointerPosition={publishPresenterPointer}
-          onInkChange={publishPresenterInk}
-        />
-      </>
-    );
-
   if (presenting)
     return (
-      <div className="presentation-view">
-        {saveChangesDialog}
-        {recoveryHistoryDialog}
-        <LocalAudienceScene
-          sink={localAudiencePointer}
-          inkSink={localAudienceInk}
-          deck={deck}
-          slide={slide}
-          slideIndex={slideIndex}
-          presentationStep={presentationStep}
-          skipTransition={skipSlideTransition}
-          ink={localPen.ink}
-          penEnabled={localPen.enabled}
-          onInkChange={localPen.update}
-        />
-        {toast && (
-          <div className="presentation-toast" role="status">
-            {toast}
-          </div>
-        )}
-        <div className="presentation-controls">
-          <BackupSlideControls deck={deck} slide={slide} onJump={jumpToBackup} />
-          {!displayWindow && <PresentationPenControls pen={localPen} />}
-          <IconButton
-            title="Previous step or slide"
-            onClick={() => presenterControls.current("previous")}
-            disabled={!backupReturn.current && !adjacentMainSlide(deck.slides, slideIndex, -1) && presentationStep === 0}
-          >
-            <ChevronLeft size={20} />
-          </IconButton>
-          <span>
-            {slideIndex + 1} / {deck.slides.length}
-            {maxBuildStep(slide) > 0 && (
-              <small className="presentation-step">
-                Step {presentationStep}
-              </small>
-            )}
-          </span>
-          <IconButton
-            title="Next step or slide"
-            onClick={() => presenterControls.current("next")}
-            disabled={
-              !backupReturn.current && !adjacentMainSlide(deck.slides, slideIndex, 1) &&
-              presentationStep >= maxBuildStep(slide)
-            }
-          >
-            <ChevronRight size={20} />
-          </IconButton>
-          {displayWindow ? (
-            <a
-              className="presenter-link"
-              href={displayWindow.url}
-              target="_blank"
-              onClick={(e) => {
-                e.preventDefault();
-                openDisplayWindow("presenter");
-              }}
-            >
-              Presenter display
-            </a>
-          ) : (
-            <button onClick={() => openDisplayWindow("presenter")}>
-              Presenter display
-            </button>
-          )}
-          <button onClick={stopPresent}>
-            <X size={16} /> Exit
-          </button>
-        </div>
-      </div>
+      <EditorPresentation
+        deck={deck}
+        slide={slide}
+        slideIndex={slideIndex}
+        session={presentation}
+        toast={toast}
+      >
+        <EditorDialogs {...workspaceDialogs} />
+      </EditorPresentation>
     );
 
   return (
@@ -5149,366 +3794,65 @@ export default function App() {
           </button>
         </div>
       )}
-      <fieldset
-        className="toolbar editor-toolbar"
+      <EditorToolbar
         disabled={!!busy || hasEditorDialog}
-        aria-label="Editor tools"
-      >
-        <ToolbarMenu
-          label="File"
-          icon={<FolderOpen size={17} />}
-          disabled={!!busy || hasEditorDialog}
-        >
-          <div className="toolbar-group">
-            <IconButton
-              title={shortcutTitle("Open .scislide or .pptx", "open")}
-              ariaLabel="Open presentation"
-              onClick={() => void openDesktopDocument()}
-            >
-              <FolderOpen size={18} /> <span>Open…</span>
-            </IconButton>
-            <IconButton
-              title={shortcutTitle("Save .scislide", "save")}
-              onClick={() => void save()}
-            >
-              <Save size={18} /> <span>Save .scislide</span>
-            </IconButton>
-            <IconButton
-              title={shortcutTitle(
-                poster ? "New document" : "New presentation",
-                "new",
-              )}
-              ariaLabel={poster ? "New document" : "New presentation"}
-              onClick={newPresentation}
-            >
-              <FilePlus2 size={18} />{" "}
-              <span>{poster ? "New document" : "New presentation"}</span>
-            </IconButton>
-          </div>
-
-          <button
-            type="button"
-            className="tool"
-            onClick={() => void openRecoveryHistory()}
-          >
-            <History size={16} /> Recovered documents
-          </button>
-          <button type="button" className="tool" onClick={openUserLayouts}>
-            <Layers size={16} /> User layouts
-          </button>
-          {!poster && (
-            <button
-              type="button"
-              className="tool"
-              onClick={() => startPresent(true)}
-            >
-              <Presentation size={16} /> Presenter display
-            </button>
-          )}
-          {!poster && (
-            <button
-              type="button"
-              className="tool"
-              onClick={() => setShowAiDraft(true)}
-            >
-              <Sparkles size={16} /> AI draft
-            </button>
-          )}
-          <button
-            type="button"
-            className="tool"
-            onClick={() => setShowHelp(true)}
-          >
-            <CircleHelp size={16} /> Keyboard shortcuts
-          </button>
-        </ToolbarMenu>
-        <div className="toolbar-group">
-          <IconButton
-            title={shortcutTitle("Undo", "undo")}
-            onClick={() => history("undo")}
-            disabled={!undo.current.length}
-          >
-            <Undo2 size={18} />
-          </IconButton>
-          <IconButton
-            title={shortcutTitle("Redo", "redo")}
-            onClick={() => history("redo")}
-            disabled={!redo.current.length}
-          >
-            <Redo2 size={18} />
-          </IconButton>
-        </div>
-
-        <ToolbarMenu label="Edit" disabled={!!busy || hasEditorDialog}>
-          <div className="toolbar-group">
-            <IconButton
-              title={shortcutTitle("Copy objects", "copy")}
-              disabled={!selected.length}
-              onClick={() => copyObjects()}
-            >
-              <Copy size={17} /> <span>Copy objects</span>
-            </IconButton>
-            <IconButton
-              title={shortcutTitle("Cut objects", "cut")}
-              disabled={!editableSelection(slide.objects, selected).length}
-              onClick={() => copyObjects(true)}
-            >
-              <Scissors size={17} /> <span>Cut objects</span>
-            </IconButton>
-            <IconButton
-              title={shortcutTitle("Paste", "paste")}
-              disabled={!!busy || hasEditorDialog}
-              onClick={() => void pasteClipboard()}
-            >
-              <ClipboardPaste size={17} /> <span>Paste</span>
-            </IconButton>
-          </div>
-          <IconButton
-            title={shortcutTitle("Group objects", "group")}
-            disabled={editableSelection(slide.objects, selected).length < 2}
-            onClick={groupSelection}
-          >
-            <Group size={17} /> <span>Group objects</span>
-          </IconButton>
-          <IconButton
-            title={shortcutTitle("Ungroup objects", "ungroup")}
-            disabled={
-              !slide.objects.some(
-                (o) =>
-                  selected.includes(o.id) &&
-                  o.groupId &&
-                  !isObjectLocked(o, slide.objects),
-              )
-            }
-            onClick={ungroupSelection}
-          >
-            <Ungroup size={17} /> <span>Ungroup objects</span>
-          </IconButton>
-          <span className="toolbar-divider" />
-          <div className="toolbar-group">
-            <IconButton
-              title="Distribute horizontally"
-              disabled={
-                selectionLayoutUnits(slide.objects, selected, metrics).length <
-                3
-              }
-              onClick={() => distribute("x")}
-            >
-              <span>↔</span> <span>Distribute horizontally</span>
-            </IconButton>
-            <IconButton
-              title="Distribute vertically"
-              disabled={
-                selectionLayoutUnits(slide.objects, selected, metrics).length <
-                3
-              }
-              onClick={() => distribute("y")}
-            >
-              <span>↕</span> <span>Distribute vertically</span>
-            </IconButton>
-          </div>
-        </ToolbarMenu>
-        <span className="toolbar-divider" />
-        <div className="slide-add-control">
-          <button
-            type="button"
-            className="tool"
-            aria-label={poster ? "New poster" : "New slide"}
-            onClick={addSlide}
-          >
-            <Plus size={18} /> {poster ? "Poster" : "Slide"}
-          </button>
-          <button
-            type="button"
-            className="tool slide-layout-toggle"
-            aria-label={poster ? "Choose poster layout" : "Choose slide layout"}
-            title={poster ? "Choose poster layout" : "Choose slide layout"}
-            onClick={openSlideTemplates}
-          >
-            <ChevronDown size={14} />
-          </button>
-        </div>
-        <button className="tool" onClick={() => void insert("text")}>
-          <Type size={18} /> Text
-        </button>
-        <button
-          className="tool equation-tool"
-          title={shortcutTitle("Insert equation", "insertEquation")}
-          onPointerDown={(event) => {
-            if (
-              document.activeElement?.matches(
-                ".inline-text-editor,#text-content",
-              )
-            )
-              event.preventDefault();
-          }}
-          onClick={() => executeShortcut("insertEquation")}
-        >
-          <Sigma size={20} /> Equation
-        </button>
-        <button
-          className="tool"
-          disabled={!!busy}
-          title="Insert a PNG, JPEG, SVG, or PDF page · up to 20 MB"
-          onClick={() => {
-            finishTextEditing();
-            cancelGesture();
-            setDrawingTool(null);
-            imageInput.current?.click();
-          }}
-        >
-          <ImagePlus size={18} /> Figure
-        </button>
-
-        <ToolbarMenu
-          label="Shape"
-          icon={<Square size={17} />}
-          disabled={!!busy || hasEditorDialog}
-        >
-          <IconButton
-            title="Select objects · Escape"
-            active={!drawingTool}
-            onClick={() => chooseDrawingTool(null)}
-          >
-            <MousePointer2 size={17} />
-          </IconButton>
-          <IconButton
-            title="Draw rectangle"
-            active={drawingTool === "rect"}
-            onClick={() =>
-              chooseDrawingTool(drawingTool === "rect" ? null : "rect")
-            }
-          >
-            <Square size={17} /> <span>Rectangle</span>
-          </IconButton>
-          <IconButton
-            title="Draw ellipse"
-            active={drawingTool === "ellipse"}
-            onClick={() =>
-              chooseDrawingTool(drawingTool === "ellipse" ? null : "ellipse")
-            }
-          >
-            <Circle size={17} /> <span>Ellipse</span>
-          </IconButton>
-          <IconButton
-            title="Draw line"
-            active={drawingTool === "line"}
-            onClick={() =>
-              chooseDrawingTool(drawingTool === "line" ? null : "line")
-            }
-          >
-            <Minus size={17} /> <span>Line</span>
-          </IconButton>
-          <IconButton
-            title="Draw arrow"
-            active={drawingTool === "arrow"}
-            onClick={() =>
-              chooseDrawingTool(drawingTool === "arrow" ? null : "arrow")
-            }
-          >
-            <ArrowUpRight size={17} /> <span>Arrow</span>
-          </IconButton>
-        </ToolbarMenu>
-        <ToolbarMenu label="Insert" disabled={!!busy || hasEditorDialog}>
-          <button
-            type="button"
-            className="tool"
-            onClick={() => openFigureEditor("chart")}
-          >
-            <ChartNoAxesCombined size={17} /> Chart
-          </button>
-          <button
-            type="button"
-            className="tool"
-            onClick={() => openFigureEditor("diagram")}
-          >
-            <Workflow size={17} /> Diagram
-          </button>
-          <button className="tool" onClick={() => setShowEquationLibrary(true)}>
-            <BookOpen size={17} /> My equations
-          </button>
-          <button
-            className="tool"
-            disabled={!!busy}
-            onClick={() => {
-              finishTextEditing();
-              cancelGesture();
-              setDrawingTool(null);
-              videoInput.current?.click();
-            }}
-            title={`Insert an MP4 or WebM video · up to ${MAX_VIDEO_BYTES / 1024 / 1024} MB`}
-          >
-            <Video size={18} /> Video
-          </button>
-          <span className="toolbar-divider" aria-hidden="true" />
-          <div className="toolbar-group" role="group" aria-label="Placeholders">
-            <button
-              className="tool"
-              onClick={() => insertLayoutPlaceholder("title")}
-            >
-              <Type size={17} /> Title placeholder
-            </button>
-            <button
-              className="tool"
-              onClick={() => insertLayoutPlaceholder("text")}
-            >
-              <Type size={17} /> Text placeholder
-            </button>
-            <button
-              className="tool"
-              onClick={() => insertLayoutPlaceholder("photo")}
-            >
-              <ImagePlus size={17} /> Photo placeholder
-            </button>
-            <button
-              className="tool"
-              onClick={() => insertLayoutPlaceholder("video")}
-            >
-              <Video size={17} /> Video placeholder
-            </button>
-          </div>
-        </ToolbarMenu>
-        <div className="toolbar-end">
-          <ToolbarMenu label="View" disabled={!!busy || hasEditorDialog}>
-            <IconButton
-              title={`Smart alignment guides · ${keyboardPlatform === "mac" ? "⌥" : "Alt"} to bypass`}
-              active={smartGuides}
-              onClick={() => setSmartGuides(!smartGuides)}
-            >
-              <Magnet size={18} /> <span>Smart guides</span>
-            </IconButton>
-            <IconButton
-              title="Snap to 20 px grid"
-              active={grid}
-              onClick={() => setGrid(!grid)}
-            >
-              <GripVertical size={18} /> <span>Snap to grid</span>
-            </IconButton>
-            <IconButton
-              title={shortcutTitle(
-                "Toggle objects and layers",
-                "toggleObjectList",
-              )}
-              active={objectListVisible}
-              disabled={!!busy || hasEditorDialog}
-              onClick={() => executeShortcut("toggleObjectList")}
-            >
-              <Layers size={18} /> <span>Objects and layers</span>
-            </IconButton>
-          </ToolbarMenu>
-          <button
-            type="button"
-            className={`tool format-toggle ${inspectorVisible ? "active" : ""}`}
-            disabled={!!busy || hasEditorDialog}
-            title={shortcutTitle("Toggle Inspector", "toggleInspector")}
-            aria-label={shortcutTitle("Toggle Inspector", "toggleInspector")}
-            aria-pressed={inspectorVisible}
-            onClick={() => executeShortcut("toggleInspector")}
-          >
-            <Settings2 size={18} /> Format
-          </button>
-        </div>
-      </fieldset>
+        busy={!!busy}
+        poster={poster}
+        keyboardPlatform={keyboardPlatform}
+        shortcutTitle={shortcutTitle}
+        file={{
+          open: () => void openDesktopDocument(),
+          save: () => void save(),
+          newDocument: newPresentation,
+          openRecoveryHistory: () => void openRecoveryHistory(),
+          openUserLayouts,
+          openPresenterDisplay: () => startPresent(true),
+          openAiDraft: () => setShowAiDraft(true),
+          openKeyboardShortcuts: () => setShowHelp(true),
+        }}
+        edit={{
+          ...historyAvailability(),
+          canCopy: selected.length > 0,
+          editableObjectCount: editableSelection(slide.objects, selected).length,
+          canUngroup: slide.objects.some(
+            (object) =>
+              selected.includes(object.id) &&
+              object.groupId &&
+              !isObjectLocked(object, slide.objects),
+          ),
+          canDistribute:
+            selectionLayoutUnits(slide.objects, selected, metrics).length >= 3,
+          history,
+          copyObjects: () => copyObjects(),
+          cutObjects: () => copyObjects(true),
+          paste: () => void pasteClipboard(),
+          group: groupSelection,
+          ungroup: ungroupSelection,
+          distribute,
+        }}
+        insert={{
+          addSlide,
+          openSlideTemplates,
+          text: () => void insert("text"),
+          equation: () => executeShortcut("insertEquation"),
+          openFigurePicker: () => openToolbarMediaPicker(imageInput),
+          openVideoPicker: () => openToolbarMediaPicker(videoInput),
+          openFigureEditor,
+          openEquationLibrary: () => setShowEquationLibrary(true),
+          placeholder: insertLayoutPlaceholder,
+        }}
+        drawing={{ tool: drawingTool, chooseTool: chooseDrawingTool }}
+        view={{
+          smartGuides,
+          grid,
+          objectListVisible,
+          inspectorVisible,
+          toggleSmartGuides: () => setSmartGuides(!smartGuides),
+          toggleGrid: () => setGrid(!grid),
+          toggleObjectList: () => executeShortcut("toggleObjectList"),
+          toggleInspector: () => executeShortcut("toggleInspector"),
+        }}
+      />
       <div className="workspace">
         <aside className="slide-sidebar">
           <div className="sidebar-heading">
@@ -5666,164 +4010,83 @@ export default function App() {
               </button>
             )}
           </div>
-          <div
-            className={`canvas-viewport ${poster ? "poster-viewport" : ""} ${grid ? "show-grid" : ""} ${dropActive ? "file-drop-active" : ""}`}
-            ref={canvasRef}
-            tabIndex={0}
-            role="region"
-            aria-label={poster ? "Poster canvas" : "Slide canvas"}
-            aria-describedby="canvas-interaction-hint"
-            onDragEnter={acceptCanvasFileDrag}
-            onDragOver={acceptCanvasFileDrag}
-            onDragLeave={() => {
-              // Count balanced native enter/leave events: Linux may omit
-              // relatedTarget, including on cancellation at inside coordinates.
-              fileDragDepth.current = Math.max(0, fileDragDepth.current - 1);
-              if (!fileDragDepth.current) setDropActive(false);
-            }}
-            onDragEnd={() => {
-              fileDragDepth.current = 0;
-              setDropActive(false);
-            }}
-            onDrop={(event) => {
-              fileDragDepth.current = 0;
-              setDropActive(false);
-              const files = Array.from(event.dataTransfer.files);
-              if (
-                (isTextInput(event.target) &&
-                  (!isCanvasTextEditor(event.target) || !files.length)) ||
-                hasEditorDialog ||
-                busy
-              )
-                return;
-              if (!files.length) {
-                if (
-                  Array.from(event.dataTransfer.types).some((type) =>
-                    ["text/html", "text/uri-list"].includes(type),
-                  )
-                ) {
-                  event.preventDefault();
-                  notify(
-                    "Drag a local image file here. Web image URLs are not supported.",
-                  );
-                }
-                return;
-              }
-              event.preventDefault();
-              const svg =
-                canvasRef.current?.querySelector<SVGSVGElement>(
-                  "svg.slide-scene",
-                );
+          <CanvasStage
+            viewportRef={canvasRef}
+            poster={poster}
+            grid={grid}
+            zoom={zoom}
+            dropDisabled={hasEditorDialog || !!busy}
+            onImportFiles={(files, position) => {
               void importExternalFiles(files, {
                 deckId: deckRef.current.id,
                 session: documentSession.current,
                 slideId: slide.id,
-                position: svg ? position(event, svg) : undefined,
+                position,
               });
             }}
-            aria-description="Tab selects objects from back to front. Shift+Tab selects backwards. At either end, Tab moves focus to the surrounding controls."
-            onPointerDownCapture={(event) => {
-              if (
-                !isTextInput(event.target) &&
-                !(
-                  event.target instanceof Element &&
-                  event.target.closest("button,input,video,audio")
-                )
-              )
-                canvasRef.current?.focus({ preventScroll: true });
+            onWebImageDrop={() =>
+              notify("Drag a local image file here. Web image URLs are not supported.")
+            }
+            scene={{
+              deck,
+              slide,
+              slideIndex,
+              selected,
+              preview,
+              drawing: !!drawingTool,
+              draftShape,
+              guides,
+              metrics,
+              onMetrics,
             }}
-          >
-            {dropActive && (
-              <div className="file-drop-hint" role="status">
-                Drop images, PDF, .scislide or .pptx
-              </div>
-            )}
-            <div
-              className="slide-paper"
-              style={
-                {
-                  width: `${(fitWidth * zoom) / 100}px`,
-                  aspectRatio: `${deck.slideSize.width} / ${deck.slideSize.height}`,
-                  boxSizing: "content-box",
-                  "--slide-grid-step": `${(20 * fitWidth * zoom) / (100 * deck.slideSize.width)}px`,
-                } as CSSProperties
-              }
-            >
-              <SlideScene
-                deck={deck}
-                slide={slide}
-                slideIndex={slideIndex}
-                selected={selected}
-                preview={preview}
-                drawing={!!drawingTool}
-                draftShape={draftShape}
-                guides={guides}
-                guideScale={(fitWidth * zoom) / (100 * deck.slideSize.width)}
-                onDrawStart={drawingTool ? startDrawing : undefined}
-                metrics={metrics}
-                onMetrics={onMetrics}
-                onPointer={(e, o) => startGesture(e, o, "drag")}
-                onResize={(e, o) => startGesture(e, o, "resize")}
-                groupHandles={
-                  groupBounds && !textEditing
-                    ? {
-                        bounds: groupBounds,
-                        canResize: groupBounds.width > 0 || groupBounds.height > 0,
-                        onResize: (e) => startGroupGesture(e, "group-scale"),
-                        onRotate: (e) => startGroupGesture(e, "group-rotate"),
-                      }
-                    : undefined
+            groupBounds={textEditing ? undefined : groupBounds}
+            textEdit={
+              textEditing?.deckId === deck.id && textEditing.slideId === slide.id
+                ? textEditing
+                : undefined
+            }
+            textFieldRef={canvasTextRef}
+            keyboardPlatform={keyboardPlatform}
+            textSuspended={!!inlineEquationEdit}
+            events={{
+              onDrawStart: startDrawing,
+              onPointer: (event, target) =>
+                startGesture(event, target, { mode: "drag" }),
+              onResize: (event, target, corner) =>
+                startGesture(event, target, { mode: "resize", corner }),
+              onRotate: startObjectRotation,
+              onEndpoint: (event, target, endpoint) =>
+                startGesture(event, target, { mode: "endpoint", endpoint }),
+              onGroupResize: (event) => startGroupGesture(event, "group-scale"),
+              onGroupRotate: (event) => startGroupGesture(event, "group-rotate"),
+              onEdit: (target) => {
+                if (target.type === "text") return beginTextEditing(target);
+                if (target.type === "equation") return openEquationEditor(target);
+                if (target.type === "figure") {
+                  if (readFigureChart(target))
+                    return openFigureEditor("chart", target);
+                  if (readFigureDiagram(target))
+                    return openFigureEditor("diagram", target);
+                  if (readFigureFeynmanDiagram(target))
+                    return openFigureEditor("feynman", target);
                 }
-                onEndpoint={(e, o, endpoint) =>
-                  startGesture(e, o, "endpoint", endpoint)
-                }
-                onEdit={(o) => {
-                  if (o.type === "text") {
-                    beginTextEditing(o);
-                    return;
-                  }
-                  if (o.type === "equation") {
-                    openEquationEditor(o);
-                    return;
-                  }
-                  if (o.type === "figure") {
-                    if (readFigureChart(o))
-                      return openFigureEditor("chart", o);
-                    if (readFigureDiagram(o))
-                      return openFigureEditor("diagram", o);
-                  }
-                  setSelected([o.id]);
-                  setInspectorVisible(true);
-                  setTimeout(() => {
-                    document.getElementById("text-content")?.focus();
-                  }, 0);
-                }}
-                onEditInlineEquation={(o, start, end) => {
-                  if (isObjectLocked(o, slide.objects)) return;
-                  beginTextEditing(o);
-                  showInlineEquationEditor(o, o.text, start, end, "canvas");
-                }}
-                textEditing={
-                  textEditing &&
-                  textEditing.deckId === deck.id &&
-                  textEditing.slideId === slide.id
-                    ? {
-                        objectId: textEditing.objectId,
-                        value: textEditing.value,
-                        styles: textEditing.styles,
-                        fieldRef: canvasTextRef,
-                        platform: keyboardPlatform,
-                        suspended: !!inlineEquationEdit,
-                        onEditEquation: editInlineEquationAtField,
-                        onChange: changeInlineText,
-                        onFinish: finishTextEditing,
-                      }
-                    : undefined
-                }
-                onBackground={() => setSelected([])}
-              />
-            </div>
-          </div>
+                setSelected([target.id]);
+                setInspectorVisible(true);
+                setTimeout(() => {
+                  document.getElementById("text-content")?.focus();
+                }, 0);
+              },
+              onEditInlineEquation: (target, start, end) => {
+                if (isObjectLocked(target, slide.objects)) return;
+                beginTextEditing(target);
+                showInlineEquationEditor(target, target.text, start, end, "canvas");
+              },
+              onTextEquation: editInlineEquationAtField,
+              onTextChange: changeInlineText,
+              onTextFinish: finishTextEditing,
+              onBackground: () => setSelected([]),
+            }}
+          />
           <div className="canvas-footer">
             <span>
               {poster ? "Poster" : "Slide"} {slideIndex + 1} of{" "}
@@ -6238,7 +4501,7 @@ export default function App() {
                             updateObject(object.id, (candidate) => {
                               if (candidate.type !== "text") return;
                               if (event.target.value === "deck")
-                                useDeckTextFont(candidate, deck);
+                                inheritDeckTextFont(candidate, deck);
                               else {
                                 candidate.fontFamily = event.target.value;
                                 delete candidate.fontFamilySource;
@@ -6551,7 +4814,13 @@ export default function App() {
                   {object.type === "figure" && (
                     <div className="inspector-section">
                       <div className="section-label">
-                        {currentChart ? "CHART" : currentDiagram ? "DIAGRAM" : "FIGURE"}
+                        {currentChart
+                          ? "CHART"
+                          : currentFeynman
+                            ? "FEYNMAN DIAGRAM"
+                            : currentDiagram
+                              ? "DIAGRAM"
+                              : "FIGURE"}
                       </div>
                       <FigureExportNotice
                         asset={deck.assets.find(
@@ -6576,6 +4845,16 @@ export default function App() {
                           onClick={() => openFigureEditor("diagram", object)}
                         >
                           <Workflow size={15} /> Edit diagram
+                        </button>
+                      )}
+                      {currentFeynman && (
+                        <button
+                          type="button"
+                          className="button light figure-replace"
+                          disabled={!!busy || isObjectLocked(object, slide.objects)}
+                          onClick={() => openFigureEditor("feynman", object)}
+                        >
+                          <Atom size={15} /> Edit Feynman diagram
                         </button>
                       )}
                       <button
@@ -7121,420 +5400,14 @@ export default function App() {
                 </div>
               </>
             )}
-            <div
+            <DocumentInspector
+              deck={deck}
+              slide={slide}
               hidden={inspectorTab !== "document"}
-              data-inspector-section="document"
-            >
-              <div className="inspector-section">
-                <div className="section-label">
-                  {poster ? "POSTER" : "SLIDE"}
-                </div>
-                {poster && (
-                  <p className="field-hint">
-                    {posterDimensionsLabel(deck)} · PDF exports at this physical
-                    size.
-                  </p>
-                )}
-                <Field label={poster ? "Poster page title" : "Slide title"}>
-                  <input
-                    value={slide.title}
-                    onChange={(e) =>
-                      change((d) => {
-                        d.slides.find((s) => s.id === slide.id)!.title =
-                          e.target.value;
-                      }, "slidetitle")
-                    }
-                  />
-                </Field>
-                <Field label="Background">
-                  <div className="color-field">
-                    <input
-                      aria-label={
-                        poster ? "Poster background" : "Slide background"
-                      }
-                      type="color"
-                      disabled={!!slide.masterSlideId}
-                      value={slide.background}
-                      onChange={(e) =>
-                        change((d) => {
-                          d.slides.find((s) => s.id === slide.id)!.background =
-                            e.target.value;
-                        })
-                      }
-                    />
-                    <span>{slide.background.toUpperCase()}</span>
-                  </div>
-                </Field>
-              </div>
-              {!poster && (
-                <div className="inspector-section">
-                  <div className="section-label">TRANSITION</div>
-                  <Field label="Slide transition">
-                    <select
-                      value={slide.transition?.effect ?? "none"}
-                      onChange={(event) => {
-                        const effect = event.target.value;
-                        updateSlideTransition(
-                          effect === "fade" || effect === "push" || effect === "morph"
-                            ? {
-                                effect,
-                                durationMs: slide.transition?.durationMs ?? 400,
-                                direction: slide.transition?.direction ?? "left",
-                              }
-                            : undefined,
-                        );
-                      }}
-                    >
-                      <option value="none">None</option>
-                      <option value="fade">Fade</option>
-                      <option value="push">Push</option>
-                      <option value="morph">Object motion</option>
-                    </select>
-                  </Field>
-                  {slide.transition && (
-                    <Field label="Transition duration (ms)">
-                      <CommitNumberInput
-                        resetKey={slide.id}
-                        value={slide.transition.durationMs}
-                        min={MIN_SLIDE_TRANSITION_DURATION_MS}
-                        max={MAX_SLIDE_TRANSITION_DURATION_MS}
-                        step={50}
-                        onCommit={(durationMs) => {
-                          if (slide.transition)
-                            updateSlideTransition({
-                              ...slide.transition,
-                              durationMs: Math.round(durationMs),
-                            });
-                        }}
-                      />
-                    </Field>
-                  )}
-                  {slide.transition?.effect === "push" && (
-                    <Field label="Push direction">
-                      <select
-                        value={slide.transition.direction}
-                        onChange={(event) => {
-                          if (slide.transition)
-                            updateSlideTransition({
-                              ...slide.transition,
-                              direction: event.target.value as SlideTransition["direction"],
-                            });
-                        }}
-                      >
-                        <option value="left">Left</option>
-                        <option value="right">Right</option>
-                        <option value="up">Up</option>
-                        <option value="down">Down</option>
-                      </select>
-                    </Field>
-                  )}
-                </div>
-              )}
-              {!poster && (
-                <div className="inspector-section">
-                  <div className="section-label">SLIDE USE</div>
-                  <Field label="Slide use">
-                    <select value={slide.audienceUse ?? "main"} onChange={(event) => {
-                      const use = event.target.value;
-                      change((next) => {
-                        const item = next.slides.find((candidate) => candidate.id === slide.id)!;
-                        if (use === "backup" || use === "handout") item.audienceUse = use;
-                        else delete item.audienceUse;
-                      });
-                    }}>
-                      <option value="main">Main</option>
-                      <option value="backup">Backup</option>
-                      <option value="handout">Handout only</option>
-                    </select>
-                  </Field>
-                </div>
-              )}
-              {!poster && (
-                <SlideMasterControls deck={deck} slide={slide} onChange={(master) => {
-                  try {
-                    change((next) => setSlideMaster(next, slide.id, master));
-                  } catch (error) {
-                    notify((error as Error).message);
-                  }
-                }} />
-              )}
-              <div className="inspector-section">
-                <div className="section-label">DECK TYPOGRAPHY</div>
-                <Field label="Default text font">
-                  <select
-                    aria-label="Default text font"
-                    value={deck.theme.fontFamily}
-                    onChange={(event) =>
-                      change((next) => {
-                        next.theme.fontFamily = event.target.value;
-                      })
-                    }
-                  >
-                    <option value="Inter">Inter</option>
-                    <option value="Nanum Gothic">Nanum Gothic</option>
-                    {!["Inter", "Nanum Gothic"].includes(
-                      deck.theme.fontFamily,
-                    ) && (
-                      <option value={deck.theme.fontFamily}>
-                        {deck.theme.fontFamily} (existing font)
-                      </option>
-                    )}
-                  </select>
-                </Field>
-                <p className="field-hint">
-                  Applies to new text and objects using the deck default. Math
-                  fonts keep their own settings.
-                </p>
-                <button
-                  className="text-button"
-                  disabled={
-                    !slide.objects.some(
-                      (candidate) =>
-                        candidate.type === "text" &&
-                        selected.includes(candidate.id) &&
-                        !isObjectLocked(candidate, slide.objects),
-                    )
-                  }
-                  onClick={() =>
-                    change((next) => {
-                      const destination = next.slides.find(
-                        (candidate) => candidate.id === slide.id,
-                      )!;
-                      for (const candidate of destination.objects)
-                        if (
-                          candidate.type === "text" &&
-                          selected.includes(candidate.id) &&
-                          !isObjectLocked(candidate, destination.objects)
-                        )
-                          useDeckTextFont(candidate, next);
-                    })
-                  }
-                >
-                  Use deck text font for selected text
-                </button>
-                <Field label="Default math font">
-                  <select
-                    aria-label="Default math font"
-                    value={deck.theme.equation.fontSetId}
-                    onChange={(e) =>
-                      change((d) => {
-                        d.theme.equation.fontSetId = e.target
-                          .value as NonNullable<
-                          EquationObject["style"]["fontSetId"]
-                        >;
-                      })
-                    }
-                  >
-                    {FONT_OPTIONS.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.label}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <p className="field-hint">
-                  Applies to equations using deck typography.
-                </p>
-                <Field label="Inline math font">
-                  <select
-                    aria-label="Inline math font"
-                    value={inlineMathFont(deck)}
-                    onChange={(e) =>
-                      change((d) => {
-                        d.theme.inlineMathFontSetId = e.target
-                          .value as NonNullable<
-                          Deck["theme"]["inlineMathFontSetId"]
-                        >;
-                      })
-                    }
-                  >
-                    {FONT_OPTIONS.map((font) => (
-                      <option key={font.id} value={font.id}>
-                        {font.label}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <p className="field-hint">
-                  Latin Modern uses the traditional LaTeX math style in text
-                  boxes.
-                </p>
-              </div>
-              <div className="inspector-section">
-                <div className="section-label">PAGE NUMBERS</div>
-                <label className="check-field">
-                  <input
-                    type="checkbox"
-                    checked={pageNumbers.enabled}
-                    onChange={(e) =>
-                      change((d) => {
-                        d.pageNumbers = {
-                          ...pageNumbers,
-                          enabled: e.target.checked,
-                        };
-                      })
-                    }
-                  />
-                  <span>Show page numbers</span>
-                </label>
-                <div className="field-row">
-                  <Field label="Position">
-                    <select
-                      aria-label="Page number position"
-                      disabled={!pageNumbers.enabled}
-                      value={pageNumbers.position}
-                      onChange={(e) =>
-                        change((d) => {
-                          d.pageNumbers = {
-                            ...pageNumbers,
-                            position: e.target
-                              .value as typeof pageNumbers.position,
-                          };
-                        })
-                      }
-                    >
-                      <option value="bottom-left">Bottom left</option>
-                      <option value="bottom-center">Bottom center</option>
-                      <option value="bottom-right">Bottom right</option>
-                    </select>
-                  </Field>
-                  <Field label="Format">
-                    <select
-                      aria-label="Page number format"
-                      disabled={!pageNumbers.enabled}
-                      value={pageNumbers.format}
-                      onChange={(e) =>
-                        change((d) => {
-                          d.pageNumbers = {
-                            ...pageNumbers,
-                            format: e.target.value as typeof pageNumbers.format,
-                          };
-                        })
-                      }
-                    >
-                      <option value="number">1</option>
-                      <option value="number-total">Number / last page</option>
-                    </select>
-                  </Field>
-                </div>
-                <Field label="Start numbering at">
-                  <input
-                    aria-label="Page number starting value"
-                    type="number"
-                    min="0"
-                    max="10000"
-                    step="1"
-                    disabled={!pageNumbers.enabled}
-                    value={pageNumbers.startAt}
-                    onChange={(e) =>
-                      change((d) => {
-                        d.pageNumbers = {
-                          ...pageNumbers,
-                          startAt: Math.max(
-                            0,
-                            Math.min(10000, Math.round(Number(e.target.value))),
-                          ),
-                        };
-                      }, "page-start")
-                    }
-                  />
-                </Field>
-                <Field label="First numbered slide">
-                  <select
-                    aria-label="First numbered slide"
-                    disabled={!pageNumbers.enabled}
-                    value={pageNumbers.firstSlide ?? "legacy"}
-                    onChange={(event) =>
-                      change((d) => {
-                        const settings = { ...pageNumbers };
-                        if (event.target.value === "legacy")
-                          delete settings.firstSlide;
-                        else settings.firstSlide = Number(event.target.value);
-                        d.pageNumbers = settings;
-                      })
-                    }
-                  >
-                    <option value="legacy">Existing numbering behavior</option>
-                    {deck.slides.map((s, index) => (
-                      <option key={s.id} value={index + 1}>
-                        {index + 1} · {s.title}
-                      </option>
-                    ))}
-                    {!!pageNumbers.firstSlide &&
-                      pageNumbers.firstSlide > deck.slides.length && (
-                        <option value={pageNumbers.firstSlide}>
-                          Slide {pageNumbers.firstSlide} · beyond current deck
-                        </option>
-                      )}
-                  </select>
-                </Field>
-                <label className="check-field">
-                  <input
-                    type="checkbox"
-                    disabled={
-                      !pageNumbers.enabled ||
-                      pageNumbers.firstSlide !== undefined
-                    }
-                    checked={
-                      pageNumbers.firstSlide === undefined &&
-                      pageNumbers.hideFirst
-                    }
-                    onChange={(e) =>
-                      change((d) => {
-                        d.pageNumbers = {
-                          ...pageNumbers,
-                          hideFirst: e.target.checked,
-                        };
-                      })
-                    }
-                  />
-                  <span>Hide number on the first slide</span>
-                </label>
-                <div className="field-row">
-                  <Field label="Size">
-                    <input
-                      aria-label="Page number size"
-                      type="number"
-                      min="4"
-                      max="200"
-                      disabled={!pageNumbers.enabled}
-                      value={pageNumbers.fontSize}
-                      onChange={(e) =>
-                        change((d) => {
-                          d.pageNumbers = {
-                            ...pageNumbers,
-                            fontSize: Math.max(
-                              4,
-                              Math.min(200, Number(e.target.value)),
-                            ),
-                          };
-                        }, "page-size")
-                      }
-                    />
-                  </Field>
-                  <Field label="Color">
-                    <input
-                      aria-label="Page number color"
-                      type="color"
-                      disabled={!pageNumbers.enabled}
-                      value={pageNumbers.color}
-                      onChange={(e) =>
-                        change((d) => {
-                          d.pageNumbers = {
-                            ...pageNumbers,
-                            color: e.target.value,
-                          };
-                        })
-                      }
-                    />
-                  </Field>
-                </div>
-                <p className="field-hint">
-                  Applies to every slide and static exports. Hiding the first
-                  number keeps the remaining numbering unchanged.
-                </p>
-              </div>
-            </div>
+              selected={selected}
+              change={change}
+              notify={notify}
+            />
           </div>
         </aside>
       </div>
@@ -7587,12 +5460,7 @@ export default function App() {
           {busy || toast}
         </div>
       )}
-      {showHelp && (
-        <KeyboardShortcutsDialog
-          platform={keyboardPlatform}
-          onClose={() => setShowHelp(false)}
-        />
-      )}
+      <EditorDialogs shortcuts={shortcutsDialog} />
       {equationEditorOpen && activeEquation && (
         <EquationEditorDialog
           key={activeEquation.id}
@@ -7724,8 +5592,8 @@ export default function App() {
                   }
                 />
                 <p className="field-hint">
-                  패키지·매크로·글꼴 설정은 여기에 입력하세요. XeLaTeX에서는
-                  unicode-math와 setmathfont를 사용할 수 있습니다.
+                  Add packages, macros, and font settings here. XeLaTeX supports
+                  unicode-math and setmathfont.
                 </p>
                 {desktop ? (
                   <p
@@ -7738,13 +5606,13 @@ export default function App() {
                           ? "Installed LaTeX is ready"
                           : texCapabilities.message ||
                             texCapabilities.sandbox.reason ||
-                            "로컬 LaTeX을 사용할 수 없습니다."
+                            "Local LaTeX is unavailable."
                         : "Checking installed LaTeX…")}
                   </p>
                 ) : (
                   <p className="field-hint">
-                    저장된 결과는 웹에서도 볼 수 있습니다. 컴파일은 SciSlide
-                    데스크톱 앱에서 사용할 수 있습니다.
+                    Saved renders are visible in the browser. Compile equations in
+                    the SciSlide desktop app.
                   </p>
                 )}
                 {desktop?.platform === "linux" && (
@@ -7788,12 +5656,7 @@ export default function App() {
                 {compileBusy && (
                   <button
                     className="text-button"
-                    onClick={() => {
-                      const id = compileJob.current;
-                      compileJob.current = null;
-                      setCompileBusy(false);
-                      if (id) void desktop?.cancelCompile(id);
-                    }}
+                    onClick={cancelCompile}
                   >
                     Cancel compile
                   </button>
@@ -7825,7 +5688,7 @@ export default function App() {
             </div>
             {draftFallbackCount > 0 && !draftBusy && (
               <p className="math-fallback-note">
-                일부 기호는 STIX Two의 벡터 글자로 보완했습니다.
+                Some symbols use STIX Two vector glyphs.
               </p>
             )}
           </div>
@@ -7888,7 +5751,7 @@ export default function App() {
             </div>
             {draft.renderer === "local-latex" && (
               <p className="field-hint">
-                크기를 바꾸려면 Size → Compile → Apply 순서로 반영하세요.
+                To resize the equation, change Size, then select Compile and Apply.
               </p>
             )}
             <button
@@ -7933,127 +5796,105 @@ export default function App() {
           onCancel={() => closeInlineEquationEditor()}
         />
       )}
-      {saveChangesDialog}
-      {recoveryHistoryDialog}
-      {!!pptxImportWarnings.length && (
-        <PptxImportReport
-          warnings={pptxImportWarnings}
-          onClose={() => setPptxImportWarnings([])}
-        />
-      )}
-      {showEquationLibrary && (
-        <EquationLibraryDialog
-          onClose={() => setShowEquationLibrary(false)}
-          onInsert={insertLibraryEquation}
-          initialEquation={
-            activeEquation
-              ? {
-                  latex: draft.latex,
-                  style: {
-                    fontSetId: draft.font,
-                    fontSize: draft.size,
-                    color: draft.color,
-                  },
-                  displayMode: activeEquation.displayMode,
-                  description: activeEquation.description,
-                  renderer: draft.renderer,
-                  ...(draft.renderer === "local-latex"
-                    ? {
-                        localTex: {
-                          engine: draft.engine,
-                          preamble: draft.preamble,
-                        },
-                      }
-                    : {}),
-                }
-              : undefined
-          }
-        />
-      )}
-      {showMathLibrary && (
-        <MathSupportDialog
-          font={draft.font as EquationFontId}
-          onClose={closeMathLibrary}
-          onUse={(source) => setDraft({ ...draft, latex: source })}
-        />
-      )}
-      {showSlideTemplates && (
-        <SlideTemplateDialog
-          deck={deck}
-          userLayouts={userLayouts}
-          onChooseUserLayout={(id) => insertUserLayout(id)}
-          onEditUserLayout={(id) => insertUserLayout(id, true)}
-          onManageUserLayouts={openUserLayouts}
-          onChoose={addTemplateSlide}
-          onEditLayout={(id) => addTemplateSlide(id, true)}
-          onClose={closeSlideTemplates}
-        />
-      )}
-      {showUserLayouts && (
-        <UserLayoutDialog
-          deck={deck}
-          slide={slide}
-          entries={userLayouts}
-          editingLayoutId={activeLayoutEdit?.layoutId}
-          busy={layoutBusy}
-          error={layoutError}
-          onSave={(name, id) => void saveUserLayout(name, id)}
-          onDelete={(id) => void removeUserLayout(id)}
-          onEdit={(id) => insertUserLayout(id, true)}
-          onClose={closeUserLayouts}
-        />
-      )}
-      {figureEditor?.kind === "chart" && (
-        <ChartDialog
-          initial={figureEditor.initial}
-          onApply={(chart) =>
-            applyGeneratedFigure(renderChartSvg(chart), {
-              name: chart.series && chart.series.length > 1 ? "Multi-series chart" : chart.kind === "line" ? "Line chart" : "Scatter chart",
-              metadata: { scientificChart: chart },
-            })
-          }
-          onClose={() => setFigureEditor(null)}
-        />
-      )}
-      {figureEditor?.kind === "diagram" && (
-        <DiagramDialog
-          initial={figureEditor.initial}
-          onApply={(diagram) =>
-            applyGeneratedFigure(renderDiagramSvg(diagram), {
-              name: `${diagram.kind[0].toUpperCase()}${diagram.kind.slice(1)} diagram`,
-              metadata: { diagram },
-            })
-          }
-          onClose={() => setFigureEditor(null)}
-        />
-      )}
-      {pdfFigure && (
-        <Suspense
-          fallback={
-            <div className="modal-backdrop">
-              <div className="toast" role="status">
-                Loading PDF importer…
-              </div>
-            </div>
-          }
-        >
-          <PdfFigureDialog
-            file={pdfFigure.file}
-            onInsert={insertPdfFigure}
-            onCancel={closePdfFigure}
-            title={pdfFigure.objectId ? "Replace with a PDF page." : undefined}
-            actionLabel={pdfFigure.objectId ? "Replace image" : undefined}
-          />
-        </Suspense>
-      )}
-      {showAiDraft && (
-        <AIDraftDialog
-          deck={deck}
-          slide={slide}
-          onApply={applyAiDraft}
-          onClose={closeAiDraft}
-        />
-      )}
+      <EditorDialogs
+        {...workspaceDialogs}
+        importReport={
+          pptxImportWarnings.length
+            ? {
+                warnings: pptxImportWarnings,
+                onClose: () => setPptxImportWarnings([]),
+              }
+            : undefined
+        }
+        equationLibrary={
+          showEquationLibrary
+            ? {
+                onClose: () => setShowEquationLibrary(false),
+                onInsert: insertLibraryEquation,
+                initialEquation: activeEquation
+                  ? {
+                      latex: draft.latex,
+                      style: {
+                        fontSetId: draft.font,
+                        fontSize: draft.size,
+                        color: draft.color,
+                      },
+                      displayMode: activeEquation.displayMode,
+                      description: activeEquation.description,
+                      renderer: draft.renderer,
+                      ...(draft.renderer === "local-latex" && {
+                        localTex: { engine: draft.engine, preamble: draft.preamble },
+                      }),
+                    }
+                  : undefined,
+              }
+            : undefined
+        }
+        mathLibrary={
+          showMathLibrary
+            ? {
+                font: draft.font as EquationFontId,
+                onClose: closeMathLibrary,
+                onUse: (source) => setDraft({ ...draft, latex: source }),
+              }
+            : undefined
+        }
+        slideTemplates={
+          showSlideTemplates
+            ? {
+                deck,
+                userLayouts,
+                onChooseUserLayout: (id) => insertUserLayout(id),
+                onEditUserLayout: (id) => insertUserLayout(id, true),
+                onManageUserLayouts: openUserLayouts,
+                onChoose: addTemplateSlide,
+                onEditLayout: (id) => addTemplateSlide(id, true),
+                onClose: closeSlideTemplates,
+              }
+            : undefined
+        }
+        userLayouts={
+          showUserLayouts
+            ? {
+                deck,
+                slide,
+                entries: userLayouts,
+                editingLayoutId: activeLayoutEdit?.layoutId,
+                busy: layoutBusy,
+                error: layoutError,
+                onSave: saveUserLayout,
+                onDelete: removeUserLayout,
+                onEdit: (id) => insertUserLayout(id, true),
+                onClose: closeUserLayouts,
+              }
+            : undefined
+        }
+        figureEditor={
+          figureEditor
+            ? {
+                editor: figureEditor,
+                onApply: applyGeneratedFigure,
+                onClose: () => setFigureEditor(null),
+              }
+            : undefined
+        }
+        pdfFigure={
+          pdfFigure
+            ? {
+                file: pdfFigure.file,
+                onInsert: insertPdfFigure,
+                onCancel: closePdfFigure,
+                title: pdfFigure.objectId ? "Replace with a PDF page." : undefined,
+                actionLabel: pdfFigure.objectId ? "Replace image" : undefined,
+              }
+            : undefined
+        }
+        aiDraft={
+          showAiDraft
+            ? { deck, slide, onApply: applyAiDraft, onClose: closeAiDraft }
+            : undefined
+        }
+      />
     </div>
   );
 }

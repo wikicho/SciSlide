@@ -113,7 +113,7 @@ export interface AiResult {
 
 export interface DesktopApi {
   platform: string;
-  hasAudienceDisplay?(): boolean;
+  hasAudienceDisplay?(): Promise<boolean>;
   /** Stable for this window; separates its active local recovery from other editors. */
   workspaceId?: string;
   setCommandAvailability?(

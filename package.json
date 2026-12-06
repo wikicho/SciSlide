@@ -20,7 +20,9 @@
     "desktop:package:mac": "pnpm build && node scripts/package-macos.mjs",
     "desktop:package:win": "pnpm build && node scripts/package-windows.mjs",
     "desktop:package:linux": "pnpm build && node scripts/package-linux.mjs",
-    "release:organize": "node scripts/organize-release.mjs"
+    "release:organize": "node scripts/organize-release.mjs",
+    "lint": "eslint src",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.0",
@@ -34,18 +36,21 @@
     "lucide-react": "^0.468.0",
     "pdfjs-dist": "6.4.299",
     "pptxgenjs": "^4.0.1",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
     "svg2pdf.js": "^2.5.0"
   },
   "devDependencies": {
     "@electron/osx-sign": "2.7.1",
     "@electron/packager": "^20.3.0",
     "@types/node": "^26.6.3",
-    "@types/react": "^19.1.0",
-    "@types/react-dom": "^19.1.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@typescript-eslint/parser": "8.74.0",
     "@vitejs/plugin-react": "^4.4.0",
     "electron": "^44.5.1",
+    "eslint": "10.16.0",
+    "eslint-plugin-react-hooks": "7.1.1",
     "jsdom": "^26.0.0",
     "prettier": "^3.9.9",
     "typescript": "^5.8.0",

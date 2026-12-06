@@ -58,3 +58,33 @@ it("returns independent metadata to active callers and leaves cached output inta
     original,
   );
 });
+
+it("retries a failed font initialization while rendering requests for other fonts", async () => {
+  const { MathJaxFiraFont } =
+    await import("@mathjax/mathjax-fira-font/js/svg.js");
+  const initialize = vi
+    .spyOn(MathJaxFiraFont.prototype, "loadDynamicFiles")
+    .mockRejectedValueOnce(new Error("Temporary font initialization failure"));
+  const latex = String.raw`x^2+\Finv+\Game+\nleqslant+\mathbb{01}+\digamma`;
+  try {
+    await expect(
+      renderEquation(latex, "mathjax-fira", 32, "#111111"),
+    ).rejects.toThrow("Temporary font initialization failure");
+    const [stix, fira, modern] = await Promise.all([
+      renderEquation(latex, "mathjax-stix2", 32, "#111111"),
+      renderEquation(latex, "mathjax-fira", 32, "#111111"),
+      renderEquation(latex, "mathjax-modern", 32, "#111111"),
+    ]);
+    expect(initialize).toHaveBeenCalledTimes(2);
+    expect(new Set([stix.svg, fira.svg, modern.svg]).size).toBe(3);
+    expect(stix.fallbackGlyphs).toBeUndefined();
+    expect(fira.fallbackGlyphs?.length).toBeGreaterThan(0);
+    expect(modern.fallbackGlyphs?.length).toBeGreaterThan(0);
+    for (const { svg } of [stix, fira, modern]) {
+      expect(svg).toContain("<path");
+      expect(svg).not.toMatch(/<(?:text|image|use)\b/);
+    }
+  } finally {
+    initialize.mockRestore();
+  }
+});

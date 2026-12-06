@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, RefreshCw, Sparkles, X } from "lucide-react";
 import type { Deck, Slide } from "../lib/model";
 import { newId } from "../lib/model";
 import { desktop } from "../lib/desktop";
 import type { AiCapabilities, AiProvider, DesktopApi } from "../lib/desktop";
+import {
+  aiAnchorFingerprint,
+  type AIDraftApplication,
+} from "../lib/ai-draft-anchor";
 import {
   aiSlideContext,
   createAISlides,
@@ -12,17 +16,9 @@ import {
 import { renderEquation } from "../lib/equations";
 import { SlideScene } from "./SlideScene";
 
-type AiApi = Pick<DesktopApi, "detectAi" | "generateAi" | "cancelAi">;
-export interface AIDraftApplication {
-  slides: Slide[];
-  deckId: string;
-  anchorId: string;
-  fingerprint: string;
-}
+export type { AIDraftApplication } from "../lib/ai-draft-anchor";
 
-export function aiAnchorFingerprint(deck: Deck, slide: Slide): string {
-  return JSON.stringify({ slide, theme: deck.theme, size: deck.slideSize });
-}
+type AiApi = Pick<DesktopApi, "detectAi" | "generateAi" | "cancelAi">;
 
 /** Validate mathematical syntax and fit rendered outlines inside the reserved equation area. */
 export async function prepareAISlides(
@@ -75,7 +71,7 @@ export function AIDraftDialog({
   const dialog = useRef<HTMLElement>(null);
   const alive = useRef(true);
   const job = useRef<string | null>(null);
-  const detection = useRef(0);
+  const detection = useRef({ generation: 0 });
   const [capabilities, setCapabilities] = useState<AiCapabilities | null>(null);
   const [detecting, setDetecting] = useState(false);
   const [provider, setProvider] = useState<AiProvider>("codex");
@@ -100,14 +96,15 @@ export function AIDraftDialog({
     (p) => p.id === provider,
   );
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     if (!api?.detectAi) return;
-    const request = ++detection.current;
+    const requests = detection.current;
+    const request = ++requests.generation;
     setDetecting(true);
     setError("");
     try {
       const result = await api.detectAi();
-      if (!alive.current || request !== detection.current) return;
+      if (!alive.current || request !== requests.generation) return;
       setCapabilities(result);
       setProvider((current) =>
         result.providers.some((p) => p.id === current && p.available)
@@ -115,28 +112,29 @@ export function AIDraftDialog({
           : (result.providers.find((p) => p.available)?.id ?? current),
       );
     } catch (e) {
-      if (alive.current && request === detection.current)
+      if (alive.current && request === requests.generation)
         setError(
           e instanceof Error
             ? e.message
             : "Could not detect installed AI CLIs.",
         );
     } finally {
-      if (alive.current && request === detection.current) setDetecting(false);
+      if (alive.current && request === requests.generation) setDetecting(false);
     }
-  };
+  }, [api]);
 
   useEffect(() => {
     alive.current = true;
+    const requests = detection.current;
     void refresh();
     return () => {
       alive.current = false;
-      detection.current++;
+      requests.generation++;
       const pending = job.current;
       job.current = null;
       if (pending) void api?.cancelAi(pending).catch(() => undefined);
     };
-  }, [api]);
+  }, [api, refresh]);
 
   useEffect(() => {
     const previous = document.activeElement;

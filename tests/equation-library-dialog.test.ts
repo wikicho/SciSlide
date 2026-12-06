@@ -165,7 +165,7 @@ describe("personal equation library dialog", () => {
     expect(loadEquationLibrary()).toHaveLength(2);
     await importJson('{"format":"bad","version":1,"entries":[]}');
     expect(host.querySelector("[role=alert]")?.textContent).toContain(
-      "라이브러리",
+      "Choose a supported SciSlide equation library file.",
     );
     expect(loadEquationLibrary()).toHaveLength(2);
   });
@@ -227,7 +227,7 @@ describe("personal equation library dialog", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(field("Library LaTeX source").value).toBe(formula().latex);
     expect(host.querySelector("[role=alert]")?.textContent).toContain(
-      "삽입하지 못했습니다",
+      "insert the equation",
     );
     onInsert.mockRejectedValueOnce(new Error("Typesetting failed"));
     await click("Insert into slide");

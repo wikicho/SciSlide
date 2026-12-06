@@ -185,7 +185,6 @@ function menuWindow({
   busy = false,
   loading = false,
   fullscreen = false,
-  extended = false,
   fail = false,
 } = {}) {
   const calls = [];
@@ -201,7 +200,6 @@ function menuWindow({
       };
   if (inputType) activeElement.type = inputType;
   const context = {
-    window: { scislideDesktop: { hasAudienceDisplay: () => extended } },
     document: {
       activeElement,
       fullscreenElement: fullscreen ? {} : null,
@@ -393,7 +391,6 @@ test("native presentation commands share text, modal, busy and fullscreen bounda
       { busy: true },
       { loading: true },
       { fullscreen: true },
-      { extended: true },
     ]) {
       const { contents, calls } = menuWindow(options);
       await dispatchMenuCommand(contents, command);
@@ -402,6 +399,9 @@ test("native presentation commands share text, modal, busy and fullscreen bounda
         ["send", "scislide:command", command],
       ]);
     }
+    const extended = menuWindow();
+    await dispatchMenuCommand(extended.contents, command, () => true);
+    assert.deepEqual(extended.calls, [["send", "scislide:command", command]]);
     const canvas = menuWindow();
     await dispatchMenuCommand(canvas.contents, command);
     assert.deepEqual(canvas.calls, [

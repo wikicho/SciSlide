@@ -1,5 +1,11 @@
 import type { jsPDF } from "jspdf";
-import type { AnySlideObject, Asset, Deck, Slide } from "./model";
+import type {
+  AnySlideObject,
+  Asset,
+  Deck,
+  Slide,
+  SlideNumberScope,
+} from "./model";
 import { figureViewport } from "./figure-editing";
 import { renderObjectEquation } from "./equation-renderer";
 import {
@@ -8,7 +14,7 @@ import {
   needsInlineTextLayout,
 } from "./inline-math";
 import { wrapText } from "./layout";
-import { resolvePageNumber } from "./model";
+import { isSlideInNumberScope, resolvePageNumber } from "./model";
 import { isVisibleInOutput, nextBuildStep } from "./presentation";
 import { shapeGeometry } from "./shape-geometry";
 import { inlineSvgStyles } from "./persistence";
@@ -552,7 +558,10 @@ export async function renderSlideSvg(
   slide: Slide,
   index: number,
   fonts?: ExportFontFiles,
-  options: { presentationStep?: number } = {},
+  options: {
+    presentationStep?: number;
+    pageNumberScope?: SlideNumberScope;
+  } = {},
 ): Promise<SVGSVGElement> {
   await document.fonts.ready;
   const { width, height } = deck.slideSize;
@@ -583,7 +592,7 @@ export async function renderSlideSvg(
       ),
   );
   svg.append(...objects);
-  const pageNumber = resolvePageNumber(deck, index);
+  const pageNumber = resolvePageNumber(deck, index, options.pageNumberScope);
   if (pageNumber) {
     const number = svgElement("text", {
       x: pageNumber.x,
@@ -726,6 +735,8 @@ export async function exportSlideSvg(deck: Deck, slide: Slide): Promise<Blob> {
 export interface PdfExportOptions {
   /** One page per populated presentation step, including the initial step 0. */
   includeBuildSteps?: boolean;
+  /** Include Main and Handout slides in original order. */
+  handout?: boolean;
   prepareSvg?: (svg: SVGSVGElement) => void;
 }
 
@@ -740,8 +751,10 @@ export interface PdfExportPage {
 export function getPdfExportPages(
   deck: Deck,
   includeBuildSteps = false,
+  scope: "all" | "handout" = "all",
 ): PdfExportPage[] {
   return deck.slides.flatMap((slide, slideIndex) => {
+    if (!isSlideInNumberScope(slide, scope)) return [];
     if (!includeBuildSteps) return [{ slide, slideIndex }];
     const pages: PdfExportPage[] = [{ slide, slideIndex, presentationStep: 0 }];
     let step = nextBuildStep(slide, 0);
@@ -758,6 +771,10 @@ export async function exportDeckPdf(
   deck: Deck,
   options: PdfExportOptions = {},
 ): Promise<Blob> {
+  const scope = options.handout ? "handout" : "all";
+  const pages = getPdfExportPages(deck, options.includeBuildSteps, scope);
+  if (options.handout && !pages.length)
+    throw new Error("No slides are included in the handout.");
   const [{ jsPDF }, { svg2pdf }, inter] = await Promise.all([
     import("jspdf"),
     import("svg2pdf.js"),
@@ -785,11 +802,11 @@ export async function exportDeckPdf(
   try {
     // Prepare every slide before producing a downloadable document. An invalid
     // equation or missing figure aborts the export with its object/slide name.
-    const pages = getPdfExportPages(deck, options.includeBuildSteps);
     const slides = await Promise.all(
       pages.map(({ slide, slideIndex, presentationStep }) =>
         renderSlideSvg(deck, slide, slideIndex, undefined, {
           presentationStep,
+          pageNumberScope: scope,
         }),
       ),
     );

@@ -659,7 +659,9 @@ describe("shared inline text layout", () => {
       String.raw`N_\mathrm{eff}`,
     ]);
     expect(math[1].start).toBe(source.indexOf("$N_"));
-    const failed = runs.filter((run) => run.type === "text" && run.equation);
+    const failed = runs
+      .filter((run) => run.type === "text")
+      .filter((run) => run.equation);
     expect(failed.length).toBeGreaterThan(1);
     for (const run of failed) {
       expect(run.equation?.start).toBe(source.indexOf("$U(1)"));

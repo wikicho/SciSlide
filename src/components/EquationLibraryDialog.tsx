@@ -73,7 +73,7 @@ export function EquationLibraryDialog({
     } catch (error) {
       return {
         entries: [] as EquationLibraryEntry[],
-        error: `라이브러리를 읽지 못했습니다: ${(error as Error).message} 라이브러리 파일을 가져와 복구해주세요.`,
+        error: `Couldn't read the library (${(error as Error).message}). Import a library file to recover it.`,
       };
     }
   });
@@ -181,7 +181,7 @@ export function EquationLibraryDialog({
   function save() {
     try {
       if (!storageReadable)
-        throw new Error("라이브러리 파일을 가져와 복구한 뒤 저장해주세요.");
+        throw new Error("Import a library file to restore the library before saving.");
       const entry = buildEntry();
       const next = validateEquationLibrary(
         editingId
@@ -198,7 +198,7 @@ export function EquationLibraryDialog({
         equation: structuredClone(entry.equation),
       });
       setError("");
-      setMessage("수식을 라이브러리에 저장했습니다.");
+      setMessage("Equation saved to the library.");
     } catch (failure) {
       setError((failure as Error).message);
       setMessage("");
@@ -213,7 +213,7 @@ export function EquationLibraryDialog({
       setError("");
       const result = await onInsert(entry);
       if (result === false) {
-        setError("수식을 삽입하지 못했습니다. 원문을 확인해주세요.");
+        setError("Couldn't insert the equation. Check the source.");
         return;
       }
       onClose();
@@ -244,7 +244,7 @@ export function EquationLibraryDialog({
         );
       }
       setError("");
-      setMessage("수식 라이브러리를 내보냈습니다.");
+      setMessage("Equation library exported.");
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
@@ -259,7 +259,7 @@ export function EquationLibraryDialog({
       setEditingId(null);
       setEditor(newEditor());
       setError("");
-      setMessage("저장한 수식을 삭제했습니다.");
+      setMessage("Saved equation deleted.");
     } catch (failure) {
       setError((failure as Error).message);
     }
@@ -267,7 +267,7 @@ export function EquationLibraryDialog({
   async function importFile(file: File) {
     try {
       if (file.size > MAX_LIBRARY_BYTES)
-        throw new Error("라이브러리 파일은 8 MB 이하로 가져와주세요.");
+        throw new Error("Choose a library file of 8 MiB or less.");
       const source =
         typeof file.text === "function"
           ? await file.text()
@@ -285,7 +285,8 @@ export function EquationLibraryDialog({
       setEntries(next);
       setError("");
       setStorageReadable(true);
-      setMessage(`${next.length - entries.length}개의 수식을 가져왔습니다.`);
+      const added = next.length - entries.length;
+      setMessage(`Imported ${added} ${added === 1 ? "equation" : "equations"}.`);
     } catch (failure) {
       setError((failure as Error).message);
       setMessage("");
@@ -310,8 +311,7 @@ export function EquationLibraryDialog({
             </span>
             <h2 id="personal-equation-library-title">My equation library</h2>
             <p id="personal-equation-library-description">
-              자주 쓰는 수식을 이름과 태그로 저장하고 다른 발표에서 다시
-              사용하세요.
+              Save equations by name and tag and reuse them in other presentations.
             </p>
           </div>
           <button
@@ -378,8 +378,8 @@ export function EquationLibraryDialog({
             {!visible.length && (
               <p className="equation-library-empty">
                 {entries.length
-                  ? "검색 결과가 없습니다."
-                  : "아직 저장한 수식이 없습니다."}
+                  ? "No matching equations."
+                  : "No saved equations yet."}
               </p>
             )}
           </nav>
@@ -579,7 +579,7 @@ export function EquationLibraryDialog({
             >
               {equation.renderer === "local-latex" ? (
                 <span>
-                  슬라이드에 삽입한 후 Compile로 미리보기를 생성하세요.
+                  Insert on a slide and select Compile for a preview.
                 </span>
               ) : previewError ? (
                 <span className="library-error">{previewError}</span>
@@ -589,7 +589,7 @@ export function EquationLibraryDialog({
                 <span>
                   {equation.latex.trim()
                     ? "Typesetting…"
-                    : "LaTeX 원문을 입력하세요."}
+                    : "Enter LaTeX source."}
                 </span>
               )}
             </div>
@@ -660,7 +660,7 @@ export function EquationLibraryDialog({
             />
           </div>
           <span>
-            이 기기에 저장됩니다. 삽입한 수식은 독립적으로 편집할 수 있습니다.
+            Saved on this device. Inserted equations can be edited independently.
           </span>
         </footer>
       </section>

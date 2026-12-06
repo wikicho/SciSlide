@@ -37,15 +37,15 @@ export function UserLayoutDialog({
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState("");
   const dialog = useRef<HTMLElement>(null);
+  const nameScope = useRef({ editingLayoutId, slideId: slide.id });
   const disabled = busy || pending;
   const savedPreviews = useMemo(
     () =>
       entries.map((entry) => ({
         entry,
         preview: userSlideLayoutPreviewDeck(entry),
-        compatible: isUserSlideLayoutCompatible(entry, deck),
       })),
-    [entries, deck.slideSize.width, deck.slideSize.height],
+    [entries],
   );
   useEffect(() => {
     const previous = document.activeElement;
@@ -56,12 +56,17 @@ export function UserLayoutDialog({
     };
   }, []);
   useEffect(() => {
-    setName(
-      entries.find((entry) => entry.id === editingLayoutId)?.name ??
-        slide.title,
-    );
+    // Refreshing the layout list should not reset the name being typed.
+    const previous = nameScope.current;
+    if (
+      previous.editingLayoutId === editingLayoutId &&
+      previous.slideId === slide.id
+    )
+      return;
+    nameScope.current = { editingLayoutId, slideId: slide.id };
+    setName(editing?.name ?? slide.title);
     setFailure("");
-  }, [editingLayoutId, slide.id]);
+  }, [editingLayoutId, editing?.name, slide.id, slide.title]);
   useEffect(() => {
     if (disabled) dialog.current?.focus();
   }, [disabled]);
@@ -194,7 +199,8 @@ export function UserLayoutDialog({
           <p>No saved layouts yet.</p>
         ) : (
           <ul className="user-layout-list">
-            {savedPreviews.map(({ entry, preview, compatible }) => {
+            {savedPreviews.map(({ entry, preview }) => {
+              const compatible = isUserSlideLayoutCompatible(entry, deck);
               return (
                 <li key={entry.id}>
                   <div

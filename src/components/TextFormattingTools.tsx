@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { TextStyleRange } from "../lib/model";
 import {
@@ -27,11 +27,11 @@ export function TextFormattingTools({
   const [selection, setSelection] = useState({ start: 0, end: 0 });
   const [error, setError] = useState("");
   const pending = useRef<{ start: number; end: number } | null>(null);
-  const remember = () => {
+  const remember = useCallback(() => {
     const field = fieldRef.current;
     if (field)
       setSelection({ start: field.selectionStart, end: field.selectionEnd });
-  };
+  }, [fieldRef]);
   useEffect(() => {
     const field = fieldRef.current;
     if (!field) return;
@@ -41,7 +41,7 @@ export function TextFormattingTools({
     return () => {
       for (const event of events) field.removeEventListener(event, remember);
     };
-  }, [fieldRef]);
+  }, [fieldRef, remember]);
   useLayoutEffect(() => {
     if (!pending.current || !fieldRef.current) return;
     fieldRef.current.focus({ preventScroll: true });
@@ -51,7 +51,7 @@ export function TextFormattingTools({
     );
     pending.current = null;
     remember();
-  }, [value, styles]);
+  }, [fieldRef, value, styles, remember]);
   const format = (
     next: { value: string; start: number; end: number },
     ranges: TextStyleRange[],

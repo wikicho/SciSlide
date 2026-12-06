@@ -1,4 +1,5 @@
 import { isUnfilledLayoutPlaceholder } from "./media-placeholders";
+import { isSlideInNumberScope, resolveSlidePosition } from "./model";
 import type { BaseSlideObject, Slide, SlideObject } from "./model";
 
 /** Hidden objects never extend the live presentation's build sequence. */
@@ -24,7 +25,18 @@ export function adjacentMainSlide(
     next >= 0 && next < slides.length;
     next += direction
   )
-    if (slides[next].audienceUse === undefined) return slides[next];
+    if (isSlideInNumberScope(slides[next], "main")) return slides[next];
+}
+
+export function presentationPositionLabel(
+  slides: readonly Slide[],
+  index: number,
+): string {
+  const role = slides[index]?.audienceUse;
+  if (role === "backup") return "Backup slide";
+  if (role === "handout") return "Handout slide";
+  const position = resolveSlidePosition(slides, index, "main");
+  return position ? `${position.current} / ${position.total}` : "";
 }
 
 /** Editors show the final build state; playback passes the current step. */

@@ -33,6 +33,7 @@ New Debian packages expose `scislide`; portable Linux/macOS packages include `bi
 ```sh
 scislide --cli schema
 scislide --cli create --title "Research talk" --layout blank --output talk.scislide
+scislide --cli create --poster A1 --orientation landscape --columns 2 --output poster.scislide
 scislide --cli inspect talk.scislide
 scislide --cli apply talk.scislide --ops edits.json --output revised.scislide
 scislide --cli validate revised.scislide
@@ -62,6 +63,8 @@ Successful commands write **one JSON object on stdout** with `ok: true`, `protoc
 | `export FILE --format pdf --output talk.pdf`            | Export the entire deck as vector PDF.                                                          |
 
 Slide numbers and insertion positions start at **1**. In edit JSON, numeric selectors are slide numbers and strings are stable IDs; `{ "id": "slide-id" }` and `{ "index": 1 }` are also supported. CLI `--slide` treats digit-only values as slide numbers. Object selectors always use IDs. The coordinate system uses 96-DPI pixels; the default slide is 1600 × 900.
+
+For a print-size document, use `create --poster A0` or `create --poster A1` with optional `--orientation portrait|landscape` and `--columns 2|3`. The defaults are portrait and three columns. A poster uses its paper dimensions and automatically selects the corresponding column layout. Use `poster-two-column`, `poster-three-column`, or `blank` when adding another slide to a poster. Compact `inspect` includes the poster settings and each slide's presentation properties.
 
 ## Edit batches
 
@@ -100,6 +103,8 @@ The recommended input is a versioned envelope:
 The CLI also accepts an operations array. Batches support deck updates; slide creation/update/removal/reordering; text, equation, shape, figure, and video object creation/update/removal/reordering; and asset creation/update/removal. Unknown fields and invalid values are rejected. The whole batch must satisfy the native model, including final references and unique IDs, before a file is written. IDs omitted when creating objects/slides/assets are generated and returned in `results`.
 
 `deck.update` accepts independent `theme.fontFamily`, `theme.equation` and `theme.inlineMathFontSetId` patches. Set the inline value to `mathjax-modern`, `mathjax-stix2` or `mathjax-fira`; `null` removes the inline preference and restores the Latin Modern default. Changing other theme fields preserves an existing inline choice.
+
+Use `slide.add` and `slide.update` to set `transition`, `audienceUse`, or `masterSlideId`. A linked slide refers to the ID of an existing independent slide in the deck. Set `masterSlideId` to `null` to detach while keeping the current slide content. Text, shape, and equation operations accept the native `textStyles`, `autoFit`, `cornerRadius`, and `renderScale` fields where applicable.
 
 `object.update` merges partial transforms and equation styles, so changing `x` preserves width and height. Metadata and unrelated cached resources survive edits. Changes to a local equation's compilation inputs invalidate its stale render cache. See `schema` for optional-field removal using `null` and complete operation details.
 

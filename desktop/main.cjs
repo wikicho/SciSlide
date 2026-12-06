@@ -332,14 +332,15 @@ function getAudienceDisplay(editorWindow) {
 }
 
 function registerIpc() {
-  ipcMain.on("scislide:has-audience-display", (event) => {
+  ipcMain.handle("scislide:has-audience-display", (event) => {
     try {
       const editor = validateSender(event);
-      event.returnValue =
+      return (
         !new URL(event.senderFrame.url).hash &&
-        !!getAudienceDisplay(editor.window);
+        !!getAudienceDisplay(editor.window)
+      );
     } catch {
-      event.returnValue = false;
+      return false;
     }
   });
   ipc(
@@ -619,7 +620,11 @@ function sendCommand(command) {
     return;
   const contents = editor.window.webContents;
   if (!isTrustedPage(contents.getURL(), devUrl)) return;
-  void dispatchMenuCommand(contents, command);
+  void dispatchMenuCommand(
+    contents,
+    command,
+    () => !!getAudienceDisplay(editor.window),
+  );
 }
 
 function installMenu() {

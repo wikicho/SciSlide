@@ -49,7 +49,7 @@ describe("responsive speaker notes", () => {
       },
     );
     vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(
-      function () {
+      function (this: Element) {
         return this.classList.contains("editor-area")
           ? geometry.parent
           : this.classList.contains("canvas-viewport")
@@ -58,7 +58,7 @@ describe("responsive speaker notes", () => {
       },
     );
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
-      function () {
+      function (this: HTMLElement) {
         return this.classList.contains("canvas-heading")
           ? geometry.heading
           : this.classList.contains("canvas-footer")

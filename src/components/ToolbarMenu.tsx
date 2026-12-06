@@ -1,4 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 
@@ -37,8 +44,10 @@ export function ToolbarMenu({
   const focusAfterOpen = useRef<"first" | "last" | null>(null);
   const restoreFocus = useRef(false);
   const search = useRef({ value: "", time: 0 });
-  const unavailable = () =>
-    disabled || !!details.current?.closest("fieldset[disabled]");
+  const unavailable = useCallback(
+    () => disabled || !!details.current?.closest("fieldset[disabled]"),
+    [disabled],
+  );
   const items = () =>
     [...(panel.current?.querySelectorAll<HTMLElement>(controls) ?? [])].filter(
       usable,
@@ -157,7 +166,7 @@ export function ToolbarMenu({
           document.activeElement.blur();
       }
     }
-  }, [open, disabled]);
+  }, [open, disabled, unavailable]);
   useEffect(() => {
     const outside = (event: PointerEvent) => {
       if (

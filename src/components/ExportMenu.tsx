@@ -1,8 +1,13 @@
-import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { ChevronDown, Download, ImagePlus, Presentation } from "lucide-react";
 import { shortcutLabel, type KeyboardPlatform } from "../lib/shortcuts";
 
 type ExportKind = "pptx" | "pdf" | "svg";
+
+function focusAction(button: HTMLButtonElement | undefined) {
+  button?.focus();
+  button?.scrollIntoView?.({ block: "nearest" });
+}
 
 /** Native buttons in a controlled disclosure, matching ToolbarMenu's key ownership. */
 export function ExportMenu({
@@ -32,19 +37,21 @@ export function ExportMenu({
   const focusAfterOpen = useRef<"first" | "last" | null>(null);
   const previouslyOpen = useRef(open);
   const panelId = useId();
-  const actions = () =>
-    [
-      ...(panel.current?.querySelectorAll<HTMLButtonElement>("button") ?? []),
-    ].filter((button) => !button.disabled);
-  const focusAction = (button: HTMLButtonElement | undefined) => {
-    button?.focus();
-    button?.scrollIntoView?.({ block: "nearest" });
-  };
-  const close = (returnFocus = false) => {
-    focusAfterOpen.current = null;
-    if (returnFocus && !disabled) trigger.current?.focus();
-    onOpenChange(false);
-  };
+  const actions = useCallback(
+    () =>
+      [
+        ...(panel.current?.querySelectorAll<HTMLButtonElement>("button") ?? []),
+      ].filter((button) => !button.disabled),
+    [],
+  );
+  const close = useCallback(
+    (returnFocus = false) => {
+      focusAfterOpen.current = null;
+      if (returnFocus && !disabled) trigger.current?.focus();
+      onOpenChange(false);
+    },
+    [disabled, onOpenChange],
+  );
   const show = (focus: "first" | "last" | null) => {
     if (disabled) return;
     focusAfterOpen.current = focus;
@@ -87,7 +94,7 @@ export function ExportMenu({
       }
     }
     previouslyOpen.current = open;
-  }, [open, disabled]);
+  }, [actions, disabled, onOpenChange, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -107,7 +114,7 @@ export function ExportMenu({
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("scislide:toolbar-menu-open", toolbarOpened);
     };
-  });
+  }, [close, open]);
 
   const exportAction = (kind: ExportKind) => {
     if (disabled || !open) return;

@@ -201,7 +201,7 @@ export interface PageNumberSettings {
   enabled: boolean;
   position: "bottom-left" | "bottom-center" | "bottom-right";
   format: "number" | "number-total";
-  /** 1-based first numbered slide. Missing preserves legacy hideFirst counting. */
+  /** 1-based position in the editor's slide order, before filtering by role. */
   firstSlide?: number;
   startAt: number;
   hideFirst: boolean;
@@ -219,10 +219,55 @@ export const DEFAULT_PAGE_NUMBERS: Readonly<PageNumberSettings> = {
   color: "#657489",
 };
 
+export type SlideNumberScope = "all" | "main" | "handout";
+
+export function isSlideInNumberScope(
+  slide: Slide,
+  scope: SlideNumberScope,
+): boolean {
+  if (scope === "main") return slide.audienceUse === undefined;
+  if (scope === "handout") return slide.audienceUse !== "backup";
+  return true;
+}
+
+/** Use original deck indices to locate a slide and apply the numbering boundary. */
+export function resolveSlidePosition(
+  slides: readonly Slide[],
+  index: number,
+  scope: SlideNumberScope,
+  firstIndex = 0,
+): { current: number; total: number } | null {
+  if (
+    !Number.isInteger(index) ||
+    !Number.isInteger(firstIndex) ||
+    firstIndex < 0 ||
+    index < firstIndex ||
+    index >= slides.length ||
+    !isSlideInNumberScope(slides[index], scope)
+  )
+    return null;
+  if (scope === "all") {
+    return {
+      current: index - firstIndex + 1,
+      total: slides.length - firstIndex,
+    };
+  }
+
+  let current = 0;
+  let total = 0;
+  for (let i = firstIndex; i < slides.length; i++) {
+    if (!isSlideInNumberScope(slides[i], scope)) continue;
+    total++;
+    if (i === index) current = total;
+  }
+  return { current, total };
+}
+
 /** Derived from the current order, so inserting, deleting or moving slides needs no updates. */
 export function resolvePageNumber(
   deck: Deck,
   index: number,
+  scope: SlideNumberScope = "all",
 ): {
   text: string;
   x: number;
@@ -232,19 +277,18 @@ export function resolvePageNumber(
   color: string;
 } | null {
   const settings = deck.pageNumbers;
-  const firstIndex = (settings?.firstSlide ?? 1) - 1;
+  if (!settings?.enabled) return null;
+  const firstIndex = (settings.firstSlide ?? 1) - 1;
+  const position = resolveSlidePosition(deck.slides, index, scope, firstIndex);
   if (
-    !settings?.enabled ||
-    !Number.isInteger(index) ||
-    index < 0 ||
-    index >= deck.slides.length ||
-    index < firstIndex ||
-    (settings.firstSlide === undefined && settings.hideFirst && index === 0)
+    !position ||
+    (settings.firstSlide === undefined &&
+      settings.hideFirst &&
+      position.current === 1)
   )
     return null;
-  const offset = settings.firstSlide === undefined ? 0 : firstIndex;
-  const current = settings.startAt + index - offset;
-  const last = settings.startAt + deck.slides.length - 1 - offset;
+  const current = settings.startAt + position.current - 1;
+  const last = settings.startAt + position.total - 1;
   return {
     text:
       settings.format === "number-total"

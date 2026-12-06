@@ -142,6 +142,39 @@ describe("native agent deck creation and discovery", () => {
       ).toThrow();
   });
 
+  it("uses native poster dimensions and generates poster layouts at physical size", () => {
+    const poster = {
+      paperSize: "A1",
+      orientation: "landscape",
+      columns: 2,
+    } as const;
+    const deck = createAgentDeck({ poster });
+    expect(inspectDeck(deck)).toMatchObject({ documentType: "poster", poster });
+    expect(deck.slideSize.width).toBeCloseTo((841 * 96) / 25.4);
+    expect(deck.slideSize.height).toBeCloseTo((594 * 96) / 25.4);
+    expect(deck.pageNumbers?.enabled).toBe(false);
+    expect(deck.slides[0].objects.length).toBeGreaterThan(10);
+
+    const added = applyAgentOperations(deck, [
+      { op: "slide.add", layout: "poster-three-column" },
+    ]).deck;
+    expect(added.poster).toEqual(poster);
+    for (const object of added.slides[1].objects) {
+      expect(object.transform.x + object.transform.width).toBeLessThanOrEqual(
+        deck.slideSize.width,
+      );
+    }
+    expect(
+      createAgentDeck({ poster, layout: "blank" }).slides[0].objects,
+    ).toEqual([]);
+    expect(() => createAgentDeck({ poster, width: 1600 })).toThrow(
+      /Poster dimensions/,
+    );
+    expect(() => createAgentDeck({ layout: "poster-two-column" })).toThrow(
+      /poster document/,
+    );
+  });
+
   it("publishes a serializable version-1 schema whose example batch edits the native model", () => {
     const schema = JSON.parse(JSON.stringify(agentSchema));
     expect(schema.properties.version.const).toBe(1);
@@ -334,6 +367,197 @@ describe("atomic native agent operations", () => {
       index: 2,
     });
     expect(validateDeck(JSON.parse(JSON.stringify(deck)))).toEqual(deck);
+  });
+
+  it("adds, updates and clears native transition, audience and object properties", () => {
+    const direction = "left";
+    const transition = { effect: "push", durationMs: 600, direction };
+    const styles = [{ start: 3, end: 5, color: "#247f77" }];
+    const operations = [
+      { op: "slide.add", id: "appendix", transition, audienceUse: "backup" },
+      {
+        op: "object.add",
+        slide: "appendix",
+        object: {
+          type: "text",
+          id: "abstract",
+          text: "a😀bc",
+          autoFit: "content",
+          textStyles: styles,
+        },
+      },
+      {
+        op: "object.add",
+        slide: "appendix",
+        object: { type: "shape", id: "panel", cornerRadius: 12.5 },
+      },
+      {
+        op: "object.add",
+        slide: "appendix",
+        object: { type: "equation", id: "equation", renderScale: 0.8 },
+      },
+    ];
+    expect(() => validateAgentOperationsInput(operations)).not.toThrow();
+    const { deck } = applyAgentOperations(blank(), operations);
+    expect(deck.slides[1]).toMatchObject({ transition, audienceUse: "backup" });
+    expect(deck.slides[1].objects).toMatchObject([
+      { autoFit: "content", textStyles: styles },
+      { cornerRadius: 12.5 },
+      { renderScale: 0.8 },
+    ]);
+
+    const updated = applyAgentOperations(deck, [
+      {
+        op: "slide.update",
+        slide: "appendix",
+        patch: {
+          transition: { ...transition, effect: "morph" },
+          audienceUse: "handout",
+        },
+      },
+      {
+        op: "object.update",
+        slide: "appendix",
+        id: "abstract",
+        patch: { text: "za😀bc" },
+      },
+    ]).deck;
+    expect(inspectDeck(updated).slides[1]).toMatchObject({
+      transition: { effect: "morph" },
+      audienceUse: "handout",
+      objects: [
+        { textStyles: [{ start: 4, end: 6, color: "#247f77" }] },
+        { cornerRadius: 12.5 },
+        { renderScale: 0.8 },
+      ],
+    });
+    const cleared = applyAgentOperations(updated, [
+      {
+        op: "slide.update",
+        slide: "appendix",
+        patch: { transition: null, audienceUse: null },
+      },
+      {
+        op: "object.update",
+        slide: "appendix",
+        id: "abstract",
+        patch: { autoFit: null, textStyles: null },
+      },
+      {
+        op: "object.update",
+        slide: "appendix",
+        id: "panel",
+        patch: { cornerRadius: null },
+      },
+      {
+        op: "object.update",
+        slide: "appendix",
+        id: "equation",
+        patch: { renderScale: null },
+      },
+    ]).deck;
+    expect(cleared.slides[1]).not.toHaveProperty("transition");
+    expect(cleared.slides[1]).not.toHaveProperty("audienceUse");
+    for (const [index, key] of [
+      [0, "autoFit"],
+      [0, "textStyles"],
+      [1, "cornerRadius"],
+      [2, "renderScale"],
+    ] as const)
+      expect(cleared.slides[1].objects[index]).not.toHaveProperty(key);
+    expect(() =>
+      applyAgentOperations(deck, [
+        {
+          op: "object.update",
+          slide: "appendix",
+          id: "abstract",
+          patch: { textStyles: [{ start: 0, end: 6, color: "red" }] },
+        },
+      ]),
+    ).toThrow(/Text color end/);
+    expect(() =>
+      validateAgentOperationsInput([
+        {
+          op: "slide.update",
+          slide: "appendix",
+          patch: { transition: { ...transition, durationMs: 100.5 } },
+        },
+      ]),
+    ).toThrow(/schema/);
+    expect(() =>
+      applyAgentOperations(deck, [
+        {
+          op: "object.update",
+          slide: "appendix",
+          id: "panel",
+          patch: { renderScale: 1 },
+        },
+      ]),
+    ).toThrow(/renderScale/);
+  });
+
+  it("links, updates and detaches native masters with stable inherited objects", () => {
+    const original = blank();
+    const masterSlideId = original.slides[0].id;
+    const shapeId = "master-shape";
+    const linked = applyAgentOperations(original, [
+      {
+        op: "object.add",
+        slide: masterSlideId,
+        object: { type: "shape", id: shapeId, fill: "red" },
+      },
+      { op: "slide.add", id: "linked", masterSlideId },
+      { op: "slide.add", id: "attached-later" },
+      { op: "slide.update", slide: "attached-later", patch: { masterSlideId } },
+      {
+        op: "slide.update",
+        slide: masterSlideId,
+        patch: { background: "#112233" },
+      },
+      {
+        op: "object.update",
+        slide: masterSlideId,
+        id: shapeId,
+        patch: { fill: "blue" },
+      },
+    ]);
+    expect(linked.deck.slides[1]).toMatchObject({
+      masterSlideId,
+      background: "#112233",
+      objects: [{ locked: true, fill: "blue" }],
+    });
+    const inheritedId = linked.deck.slides[1].objects[0].id;
+    expect(linked.results[1].objectIds).toEqual([inheritedId]);
+    expect(linked.deck.slides[2].objects[0].id).not.toBe(inheritedId);
+    expect(() =>
+      applyAgentOperations(linked.deck, [
+        {
+          op: "slide.update",
+          slide: masterSlideId,
+          patch: { masterSlideId: "linked" },
+        },
+      ]),
+    ).toThrow(/independent master/);
+    expect(() =>
+      applyAgentOperations(linked.deck, [
+        {
+          op: "slide.update",
+          slide: "linked",
+          patch: { masterSlideId: "missing" },
+        },
+      ]),
+    ).toThrow(/independent master/);
+
+    const { deck } = applyAgentOperations(linked.deck, [
+      { op: "slide.update", slide: "linked", patch: { masterSlideId: null } },
+      { op: "slide.remove", slide: masterSlideId },
+    ]);
+    for (const slide of deck.slides) {
+      expect(slide).not.toHaveProperty("masterSlideId");
+      expect(slide.objects[0]).toMatchObject({ locked: false, fill: "blue" });
+      expect(slide.objects[0].metadata).not.toHaveProperty("slideMaster");
+    }
+    expect(deck.slides[0].objects[0].id).toBe(inheritedId);
   });
 
   it("keeps numeric-looking IDs distinct from explicit 1-based slide indexes", () => {

@@ -16,7 +16,7 @@ export function effectiveTextFontFamily(
 }
 
 /** Keep a compatible fallback while restoring continuing deck inheritance. */
-export function useDeckTextFont(object: TextObject, deck: Pick<Deck, "theme">) {
+export function inheritDeckTextFont(object: TextObject, deck: Pick<Deck, "theme">) {
   object.fontFamily = deck.theme.fontFamily;
   object.fontFamilySource = "deck";
 }

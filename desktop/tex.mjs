@@ -18,6 +18,7 @@ import {
   discoverTexBinaries,
   linuxTexRuntimeMounts,
   linuxTexPath,
+  probeTexPackages,
   texProbeEnvironment,
 } from "./tex-discovery.mjs";
 
@@ -171,30 +172,7 @@ async function inspectInstallation(options = {}) {
       mounts = macos.readRoots;
     }
   }
-  const packages = [];
-  if (kpsewhich) {
-    for (const name of [
-      "amsmath",
-      "amsfonts",
-      "amssymb",
-      "mathtools",
-      "physics",
-      "unicode-math",
-      "tikz",
-      "siunitx",
-      "mhchem",
-    ]) {
-      try {
-        const result = await run(kpsewhich, [`${name}.sty`], {
-          timeout: 3_000,
-          env: probeEnv,
-        });
-        if (result.code === 0 && result.output.trim()) packages.push(name);
-      } catch {
-        /* Optional package. */
-      }
-    }
-  }
+  const packages = await probeTexPackages(kpsewhich, run, probeEnv);
   const available =
     engines.length > 0 && Boolean(converterInfo) && sandbox.available;
   return {

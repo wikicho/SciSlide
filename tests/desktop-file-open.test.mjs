@@ -272,14 +272,13 @@ async function host(
     clipboardState,
     BrowserWindow,
     screen,
-    hasAudienceDisplay: (window) => {
-      const event = {
-        sender: window.webContents,
-        senderFrame: window.webContents.mainFrame,
-      };
-      electron.ipcMain.emit("scislide:has-audience-display", event);
-      return event.returnValue;
-    },
+    hasAudienceDisplay: async (window) =>
+      invokeFor(
+        window,
+        "scislide:has-audience-display",
+        [],
+        window.webContents.mainFrame.url,
+      ),
     menuItem: (id) => menu?.getMenuItemById(id),
     invokeFor,
     injectModules: ({ tex, ai }) => {
@@ -717,7 +716,7 @@ test("macOS positions and shows the audience on its display before entering simp
     workArea: { x: -1920, y: -56, width: 1920, height: 1008 },
   };
   desktop.screen.displays = [internal, external];
-  assert.equal(desktop.hasAudienceDisplay(editor), true);
+  assert.equal(await desktop.hasAudienceDisplay(editor), true);
   const url = "scislide://app/#audience=9b244a24-6546-491a-a341-fbe6e34c6052";
   const { action, overrideBrowserWindowOptions: options } =
     editor.windowOpenHandler({ url });
@@ -778,14 +777,18 @@ test("audience windows open fullscreen on an extended display and close when it 
     internal: false,
     bounds: { x: -1920, y: -80, width: 1920, height: 1080 },
   };
-  assert.equal(desktop.hasAudienceDisplay(editor), false);
+  assert.equal(await desktop.hasAudienceDisplay(editor), false);
   assert.equal(editor.windowOpenHandler({ url }).action, "deny");
   desktop.screen.displays = [builtin, { ...external, bounds: builtin.bounds }];
-  assert.equal(desktop.hasAudienceDisplay(editor), false);
+  assert.equal(await desktop.hasAudienceDisplay(editor), false);
   assert.equal(editor.windowOpenHandler({ url }).action, "deny");
 
   desktop.screen.displays = [builtin, external];
-  assert.equal(desktop.hasAudienceDisplay(editor), true);
+  assert.equal(await desktop.hasAudienceDisplay(editor), true);
+  editor.webContents.mainFrame.url = url;
+  assert.equal(await desktop.hasAudienceDisplay(editor), false);
+  editor.webContents.mainFrame.url = "scislide://app/";
+  assert.equal(await desktop.hasAudienceDisplay(editor), true);
   const result = editor.windowOpenHandler({ url });
   assert.equal(result.action, "allow");
   const options = result.overrideBrowserWindowOptions;
@@ -801,7 +804,8 @@ test("audience windows open fullscreen on an extended display and close when it 
   audience.emit("ready-to-show");
   assert.equal(audience.shownInactive, true);
   assert.equal(audience.focused, 0);
-  assert.equal(desktop.hasAudienceDisplay(audience), false);
+  audience.webContents.mainFrame.url = url;
+  assert.equal(await desktop.hasAudienceDisplay(audience), false);
   assert.throws(
     () => desktop.invokeFor(audience, "scislide:read-clipboard"),
     /main window/,

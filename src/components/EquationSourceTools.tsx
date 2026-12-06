@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import {
   applyMacroFavorite,
@@ -62,11 +62,13 @@ export function EquationSourceTools({
   const latest = useRef({ source, preamble, onSourceChange, disabled });
   latest.current = { source, preamble, onSourceChange, disabled };
 
-  function reload() {
+  const reload = useCallback(() => {
     try {
       const loaded = loadMacroFavorites();
       setFavorites(loaded);
-      if (id && !loaded.some((entry) => entry.id === id)) setId("");
+      setId((current) =>
+        current && !loaded.some((entry) => entry.id === current) ? "" : current,
+      );
       setStoreReady(true);
       setStorageError("");
     } catch (failure) {
@@ -75,8 +77,8 @@ export function EquationSourceTools({
         `Command favorites could not be loaded: ${message(failure)}`,
       );
     }
-  }
-  useEffect(reload, []);
+  }, []);
+  useEffect(reload, [reload]);
 
   const remember = (next: Snapshot) => {
     if (
@@ -267,7 +269,7 @@ export function EquationSourceTools({
       );
     return fresh;
   };
-  const useFavorite = (insert: boolean) =>
+  const applyFavorite = (insert: boolean) =>
     attempt(() => {
       const input = sourceRef.current;
       if (!input) return;
@@ -399,14 +401,14 @@ export function EquationSourceTools({
             <button
               type="button"
               className="button"
-              onClick={() => useFavorite(true)}
+              onClick={() => applyFavorite(true)}
             >
               Insert command
             </button>
             <button
               type="button"
               className="button"
-              onClick={() => useFavorite(false)}
+              onClick={() => applyFavorite(false)}
             >
               Apply definitions
             </button>

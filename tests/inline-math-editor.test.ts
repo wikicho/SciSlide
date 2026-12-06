@@ -308,7 +308,7 @@ describe("inline mathematics inside editable slide text", () => {
       () =>
         host.querySelectorAll("[data-inline-math-fragment] path").length > 1,
     );
-    const glyphs = (element: Element) =>
+    const glyphs = (element: Element | Document) =>
       [...element.querySelectorAll("path")].map((path) =>
         path.getAttribute("d"),
       );

@@ -11,13 +11,14 @@ import type { CSSProperties, PointerEvent } from "react";
 import type {
   Deck,
   Slide,
+  SlideNumberScope,
   SlideObject,
   EquationObject,
   ShapeObject,
   TextObject,
 } from "../lib/model";
 import { renderObjectEquation } from "../lib/equation-renderer";
-import type { Bounds } from "../lib/drawing";
+import type { Bounds, Point } from "../lib/drawing";
 import type { RenderedEquation } from "../lib/equations";
 import { wrapText } from "../lib/layout";
 import {
@@ -36,6 +37,7 @@ import { InlineTextEditor } from "./InlineTextEditor";
 import type { CanvasTextEditing } from "./InlineTextEditor";
 import type { SceneGuide } from "./SmartGuideOverlay";
 import { isLineShape, lineEndpoints } from "../lib/shape-geometry";
+import type { ObjectResizeCorner } from "../lib/object-resize";
 import { layoutPlaceholderPrompt } from "../lib/media-placeholders";
 import {
   exportTextFontFamily,
@@ -60,7 +62,13 @@ export function EquationView({
   const [result, setResult] = useState<RenderedEquation | null>(null);
   const scale = object.renderScale ?? 1;
   const [error, setError] = useState("");
+  const renderInputs = useRef({ object, deck });
+  useLayoutEffect(() => {
+    renderInputs.current = { object, deck };
+  }, [object, deck]);
   useEffect(() => {
+    // The intrinsic render depends on source and typography, not object movement.
+    const { object, deck } = renderInputs.current;
     let active = true;
     setError("");
     renderObjectEquation({ ...object, renderScale: undefined }, deck)
@@ -156,16 +164,128 @@ interface GroupHandles {
   onRotate: (event: PointerEvent<SVGCircleElement>) => void;
 }
 
+type ObjectRotationHandler = (
+  event: PointerEvent<SVGCircleElement>,
+  object: SlideObject,
+  center: Point,
+) => void;
+
+type ObjectFrame = { width: number; height: number; pivotY: number };
+
+const resizeCorners = [
+  { corner: "top-left", x: 0, y: 0, cursor: "nwse-resize" },
+  { corner: "top-right", x: 1, y: 0, cursor: "nesw-resize" },
+  { corner: "bottom-left", x: 0, y: 1, cursor: "nesw-resize" },
+  { corner: "bottom-right", x: 1, y: 1, cursor: "nwse-resize" },
+] as const;
+
+function ObjectRotationHandle({
+  object,
+  frame: { width, height, pivotY },
+  unit,
+  slideSize,
+  onRotate,
+}: {
+  object: SlideObject;
+  frame: ObjectFrame;
+  unit: number;
+  slideSize: Deck["slideSize"];
+  onRotate: ObjectRotationHandler;
+}) {
+  const { x, y, rotation } = object.transform;
+  const pivotX = width / 2;
+  const center = { x: x + pivotX, y: y + pivotY };
+  const angle = (rotation * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const toSlide = (point: Point): Point => {
+    const dx = point.x - pivotX;
+    const dy = point.y - pivotY;
+    return {
+      x: center.x + dx * cos - dy * sin,
+      y: center.y + dx * sin + dy * cos,
+    };
+  };
+  const radius = 7 * unit;
+  const gap = 23 * unit;
+  const insetX = Math.min(radius + unit, slideSize.width / 2);
+  const insetY = Math.min(radius + unit, slideSize.height / 2);
+  const maxX = slideSize.width - insetX;
+  const maxY = slideSize.height - insetY;
+  const placements = [
+    { anchor: { x: pivotX, y: 0 }, knob: { x: pivotX, y: -gap } },
+    { anchor: { x: pivotX, y: height }, knob: { x: pivotX, y: height + gap } },
+    {
+      anchor: { x: width, y: height / 2 },
+      knob: { x: width + gap, y: height / 2 },
+    },
+    { anchor: { x: 0, y: height / 2 }, knob: { x: -gap, y: height / 2 } },
+  ];
+  const available = placements.find(({ knob }) => {
+    const point = toSlide(knob);
+    return (
+      point.x >= insetX &&
+      point.x <= maxX &&
+      point.y >= insetY &&
+      point.y <= maxY
+    );
+  });
+  const chosen = available ?? placements[0];
+  const knob = toSlide(chosen.knob);
+  const handle = {
+    x: Math.min(maxX, Math.max(insetX, knob.x)),
+    y: Math.min(maxY, Math.max(insetY, knob.y)),
+  };
+  let anchor = chosen.anchor;
+  if (object.type === "shape" && isLineShape(object)) {
+    const { start, end } = lineEndpoints(object);
+    anchor = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+  }
+  const stem = toSlide(anchor);
+
+  return (
+    <g
+      fill="none"
+      stroke="var(--ui-accent, #5268c8)"
+      strokeWidth="2"
+      pointerEvents="none"
+    >
+      <line
+        x1={stem.x}
+        y1={stem.y}
+        x2={handle.x}
+        y2={handle.y}
+        vectorEffect="non-scaling-stroke"
+      />
+      <circle
+        cx={handle.x}
+        cy={handle.y}
+        r={radius}
+        fill="white"
+        pointerEvents="all"
+        vectorEffect="non-scaling-stroke"
+        style={{ cursor: "grab", touchAction: "none" }}
+        role="button"
+        aria-label="Rotate object"
+        data-rotate-object="true"
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          onRotate(event, object, center);
+        }}
+      />
+    </g>
+  );
+}
+
 function GroupSelection({
   handles: { bounds, canResize, onResize, onRotate },
-  scale,
+  unit,
   slideSize,
 }: {
   handles: GroupHandles;
-  scale: number;
+  unit: number;
   slideSize: Deck["slideSize"];
 }) {
-  const unit = 1 / (Number.isFinite(scale) && scale > 0 ? scale : 1);
   const radius = 7 * unit;
   const gap = 23 * unit;
   const { x, y, width, height } = bounds;
@@ -241,6 +361,7 @@ export const SlideScene = memo(function SlideScene({
   preview = {},
   onPointer,
   onResize,
+  onRotate,
   onEdit,
   onEditInlineEquation,
   onBackground,
@@ -256,6 +377,7 @@ export const SlideScene = memo(function SlideScene({
   slideIndex = deck.slides.findIndex((candidate) => candidate.id === slide.id),
   presentationStep,
   playback = false,
+  pageNumberScope = playback ? "main" : "all",
   animateBuilds = true,
   playMedia = true,
   textEditing,
@@ -265,7 +387,12 @@ export const SlideScene = memo(function SlideScene({
   selected?: string[];
   preview?: Record<string, SlideObject>;
   onPointer?: (e: PointerEvent<SVGGElement>, o: SlideObject) => void;
-  onResize?: (e: PointerEvent<SVGRectElement>, o: SlideObject) => void;
+  onResize?: (
+    e: PointerEvent<SVGRectElement>,
+    o: SlideObject,
+    corner: ObjectResizeCorner,
+  ) => void;
+  onRotate?: ObjectRotationHandler;
   onEdit?: (o: SlideObject) => void;
   onEditInlineEquation?: (o: TextObject, start: number, end: number) => void;
   onBackground?: () => void;
@@ -285,6 +412,7 @@ export const SlideScene = memo(function SlideScene({
   slideIndex?: number;
   presentationStep?: number;
   playback?: boolean;
+  pageNumberScope?: SlideNumberScope;
   animateBuilds?: boolean;
   /** Presenter previews follow builds without starting a second media player. */
   playMedia?: boolean;
@@ -301,7 +429,10 @@ export const SlideScene = memo(function SlideScene({
       : undefined;
   const groupSelection =
     !playback && !drawing && !editingObject ? groupHandles : undefined;
-  const pageNumber = resolvePageNumber(deck, slideIndex);
+  const unit =
+    1 / (Number.isFinite(guideScale) && guideScale > 0 ? guideScale : 1);
+  const cornerHalfSize = 6 * unit;
+  const pageNumber = resolvePageNumber(deck, slideIndex, pageNumberScope);
   const [localMetrics, setLocalMetrics] = useState<
     Record<string, { width: number; height: number }>
   >({});
@@ -483,16 +614,7 @@ export const SlideScene = memo(function SlideScene({
       return previous;
     previousTextFrames.current = frames;
     return frames;
-  }, [
-    slide.objects,
-    preview,
-    inlineMetrics,
-    deck.theme.equation.fontSetId,
-    deck.theme.inlineMathFontSetId,
-    deck.theme.fontFamily,
-    deck.slideSize.width,
-    textFontRevision,
-  ]);
+  }, [slide.objects, preview, inlineMetrics, deck, textFontRevision]);
   const editingKey =
     editingObject?.type === "text" && textEditing
       ? JSON.stringify([
@@ -521,6 +643,8 @@ export const SlideScene = memo(function SlideScene({
       ),
     [editingKey],
   );
+  const contentFitEditor =
+    editingObject?.type === "text" && editingObject.autoFit === "content";
   useEffect(() => {
     if (!onMetrics) return;
     for (const [id, frame] of Object.entries(textFrames)) {
@@ -528,7 +652,7 @@ export const SlideScene = memo(function SlideScene({
         if (editingMetrics?.key !== editingKey) continue;
         onMetrics(
           id,
-          editingObject.type === "text" && editingObject.autoFit === "content"
+          contentFitEditor
             ? (editingMetrics.width ?? frame.width)
             : frame.width,
           editingMetrics.height,
@@ -542,7 +666,52 @@ export const SlideScene = memo(function SlideScene({
     editingKey,
     editingMetrics,
     editingObject?.id,
+    contentFitEditor,
   ]);
+  function objectFrame(object: SlideObject): ObjectFrame {
+    const transform = object.transform;
+    const measuredEquation =
+      object.type === "equation"
+        ? (localMetrics[object.id] ?? metrics[object.id])
+        : undefined;
+    const textFrame = textFrames[object.id];
+    const editing =
+      editingObject?.id === object.id && editingMetrics?.key === editingKey
+        ? editingMetrics
+        : undefined;
+    const contentFit = object.type === "text" && object.autoFit === "content";
+    const width =
+      (contentFit ? editing?.width : undefined) ??
+      textFrame?.width ??
+      measuredEquation?.width ??
+      transform.width;
+    const height =
+      editing?.height ??
+      textFrame?.height ??
+      measuredEquation?.height ??
+      transform.height;
+    return {
+      width,
+      height,
+      pivotY:
+        (object.type === "text" && !contentFit ? transform.height : height) / 2,
+    };
+  }
+
+  const rotationTarget =
+    onRotate &&
+    !playback &&
+    !drawing &&
+    !editingObject &&
+    !groupSelection &&
+    selected.length === 1
+      ? slide.objects.find(
+          (object) => object.id === selected[0] && isVisibleAtStep(object),
+        )
+      : undefined;
+  const rotationObject = rotationTarget
+    ? (preview[rotationTarget.id] ?? rotationTarget)
+    : undefined;
   return (
     <svg
       className={drawing && !playback ? "slide-scene drawing" : "slide-scene"}
@@ -595,29 +764,15 @@ export const SlideScene = memo(function SlideScene({
             o.type === "text"
               ? "rgb(107 114 128 / 45%)"
               : "var(--ui-accent, #5268c8)";
-          const m =
-              o.type === "equation"
-                ? (localMetrics[o.id] ?? metrics[o.id])
-                : undefined,
-            w =
-              editingObject?.id === o.id &&
-              editingMetrics?.key === editingKey &&
-              o.type === "text" &&
-              o.autoFit === "content"
-                ? (editingMetrics.width ?? textFrames[o.id]?.width ?? t.width)
-                : (textFrames[o.id]?.width ?? m?.width ?? t.width),
-            h =
-              editingObject?.id === o.id && editingMetrics?.key === editingKey
-                ? editingMetrics.height
-                : (textFrames[o.id]?.height ?? m?.height ?? t.height);
+          const { width: w, height: h, pivotY } = objectFrame(o);
           return (
             <g
               key={`${slide.id}:${o.id}`}
               data-motion-object={playback ? o.id : undefined}
               data-motion-width={playback ? w : undefined}
               data-motion-height={playback ? h : undefined}
-              data-motion-center-y={playback ? (o.type === "text" && o.autoFit !== "content" ? t.height : h) / 2 : undefined}
-              transform={`translate(${t.x} ${t.y}) rotate(${t.rotation} ${w / 2} ${(o.type === "text" && o.autoFit !== "content" ? t.height : h) / 2})`}
+              data-motion-center-y={playback ? pivotY : undefined}
+              transform={`translate(${t.x} ${t.y}) rotate(${t.rotation} ${w / 2} ${pivotY})`}
               opacity={o.opacity}
               className={[
                 onPointer && !o.locked ? "canvas-object" : "",
@@ -787,7 +942,7 @@ export const SlideScene = memo(function SlideScene({
                             key={end}
                             cx={point.x}
                             cy={point.y}
-                            r="7"
+                            r={7 * unit}
                             fill="white"
                             stroke={selectionColor}
                             strokeWidth="2"
@@ -817,26 +972,27 @@ export const SlideScene = memo(function SlideScene({
                     editingObject?.id !== o.id &&
                     editable &&
                     !(o.type === "equation" && o.renderer === "local-latex") &&
-                    [
-                      [0, 0],
-                      [w, 0],
-                      [0, h],
-                      [w, h],
-                    ].map(([x, y], i) => (
+                    resizeCorners.map(({ corner, x, y, cursor }) => (
                       <rect
-                        key={i}
-                        x={x - 6}
-                        y={y - 6}
-                        width="12"
-                        height="12"
+                        key={corner}
+                        x={x * w - cornerHalfSize}
+                        y={y * h - cornerHalfSize}
+                        width={2 * cornerHalfSize}
+                        height={2 * cornerHalfSize}
                         fill="white"
                         stroke={selectionColor}
                         strokeWidth="2"
                         vectorEffect="non-scaling-stroke"
-                        className={i === 3 ? "resize-handle" : ""}
+                        className={
+                          corner === "bottom-right" ? "resize-handle" : ""
+                        }
+                        data-resize-corner={corner}
+                        style={{ cursor, touchAction: "none" }}
+                        role="button"
+                        aria-label={"Resize " + corner + " corner"}
                         onPointerDown={(e) => {
-                          if (i === 3) onResize?.(e, o);
-                          else e.stopPropagation();
+                          e.stopPropagation();
+                          onResize?.(e, o, corner);
                         }}
                       />
                     ))}
@@ -865,7 +1021,7 @@ export const SlideScene = memo(function SlideScene({
       {groupSelection && (
         <GroupSelection
           handles={groupSelection}
-          scale={guideScale}
+          unit={unit}
           slideSize={deck.slideSize}
         />
       )}
@@ -885,6 +1041,18 @@ export const SlideScene = memo(function SlideScene({
           {pageNumber.text}
         </text>
       )}
+      {rotationObject &&
+        !rotationObject.locked &&
+        !rotationObject.groupId &&
+        onRotate && (
+          <ObjectRotationHandle
+            object={rotationObject}
+            frame={objectFrame(rotationObject)}
+            unit={unit}
+            slideSize={deck.slideSize}
+            onRotate={onRotate}
+          />
+        )}
       {editingObject?.type === "text" && textEditing && (
         <InlineTextEditor
           key={editingObject.id}

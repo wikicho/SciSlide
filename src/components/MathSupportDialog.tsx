@@ -84,7 +84,7 @@ export function MathSupportDialog({
           <div>
             <span className="library-eyebrow">SCIENTIFIC MATHEMATICS</span>
             <h2 id="math-library-title">Math package library</h2>
-            <p>AMS 표기부터 물리학 수식까지, 예제를 선택해 바로 편집하세요.</p>
+            <p>Choose an example to edit, from AMS notation to physics equations.</p>
           </div>
           <button
             className="icon-button"
@@ -123,10 +123,10 @@ export function MathSupportDialog({
                 <span>
                   {selected.enabledByDefault ? (
                     <>
-                      <Check size={12} /> 기본 포함
+                      <Check size={12} /> Built in
                     </>
                   ) : (
-                    "수식별로 활성화"
+                    "Enable per equation"
                   )}
                 </span>
               </div>
@@ -146,14 +146,14 @@ export function MathSupportDialog({
             </div>
             {fallbackCount > 0 && (
               <p className="math-fallback-note">
-                일부 기호는 STIX Two의 벡터 글자로 보완했습니다.
+                Some symbols use STIX Two vector glyphs.
               </p>
             )}
             <div className="section-label">LATEX EXAMPLE</div>
             <pre>{selected.example}</pre>
             {!selected.enabledByDefault && (
               <p className="library-note">
-                이 예제의 패키지 선언은 해당 수식에만 적용됩니다.
+                The package declaration applies to this equation.
               </p>
             )}
             <button
@@ -167,16 +167,16 @@ export function MathSupportDialog({
               Use this example <ChevronRight size={14} />
             </button>
             <p className="field-hint">
-              예제는 원문 입력란에 들어갑니다. Apply equation으로 슬라이드에
-              반영하세요.
+              The example fills the source field. Select Apply equation to update
+              the slide.
             </p>
           </div>
         </div>
         <footer>
           <code>\usepackage&#123;amsmath,amsfonts,amssymb&#125;</code>
           <span>
-            지원 패키지는 로컬에 포함됩니다. 전체 LaTeX 문서·임의의 .sty 파일은
-            지원하지 않습니다.
+            Supported packages are bundled. Enter equation source with the bundled
+            packages.
           </span>
         </footer>
       </section>

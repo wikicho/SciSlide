@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -149,6 +150,10 @@ export function InlineMathText({
   const editEquation = useRef(onEditEquation);
   editEquation.current = onEditEquation;
   const requestedFamily = effectiveTextFontFamily(deck, object);
+  const layoutInputs = useRef({ object, deck });
+  useLayoutEffect(() => {
+    layoutInputs.current = { object, deck };
+  }, [object, deck]);
   const [state, setState] = useState<
     | {
         key: string;
@@ -162,6 +167,8 @@ export function InlineMathText({
     return layout ? { key, revision: fontRevision, layout } : undefined;
   });
   useEffect(() => {
+    // Deck updates unrelated to this layout do not restart in-flight work.
+    const { object, deck } = layoutInputs.current;
     let active = true;
     cachedLayout(object, deck, key).then(
       (layout) => {
@@ -179,7 +186,6 @@ export function InlineMathText({
     return () => {
       active = false;
     };
-    // A new deck snapshot may contain unrelated edits; the key tracks all inputs.
   }, [key, fontRevision]);
   const cached = layouts.get(key)?.layout;
   const current =
@@ -243,7 +249,9 @@ export function InlineMathText({
           </g>
         ))
       ) : (
+        // Font loads can change fallback wrapping while the math layout prepares.
         <text
+          key={fontRevision}
           fill={current?.error ? "#be123c" : object.color}
           fontSize={object.fontSize}
           fontFamily={exportTextFontFamily(object.text, requestedFamily)}
@@ -283,7 +291,18 @@ export function InlineMathText({
           ))}
         </text>
       ),
-    [layout, key, current?.error, fontRevision],
+    [
+      layout,
+      current?.error,
+      object.align,
+      object.color,
+      object.fontSize,
+      object.fontWeight,
+      object.text,
+      object.transform.width,
+      requestedFamily,
+      fontRevision,
+    ],
   );
   return (
     <g

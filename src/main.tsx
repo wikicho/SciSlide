@@ -5,8 +5,7 @@ import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
 import App from "./App";
-import { AudienceApp } from "./components/AudienceApp";
-import { PresenterApp } from "./components/PresenterApp";
+import { DeferredPresentationWindow } from "./components/DeferredPresentation";
 import { audienceToken, presenterToken } from "./lib/presenter";
 import "./styles.css";
 const token = presenterToken(window.location.hash);
@@ -14,9 +13,9 @@ const audience = audienceToken(window.location.hash);
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     {audience ? (
-      <AudienceApp token={audience} />
+      <DeferredPresentationWindow display="audience" token={audience} />
     ) : token ? (
-      <PresenterApp token={token} />
+      <DeferredPresentationWindow display="presenter" token={token} />
     ) : (
       <App />
     )}

@@ -289,6 +289,7 @@ describe("system clipboard in the editor", () => {
       ).toBe(false);
     expect(await persist()).toEqual(initialDeck());
     await click("AI draft");
+    await act(() => vi.dynamicImportSettled());
     const prompt = host.querySelector<HTMLTextAreaElement>(
       '[aria-label="AI slide instructions"]',
     )!;
@@ -358,9 +359,10 @@ describe("system clipboard in the editor", () => {
         read.resolve([
           {
             types: ["text/plain"],
+            presentationStyle: "unspecified",
             getType: async () =>
               ({ text: async () => "Stale clipboard text", size: 20 }) as Blob,
-          } as ClipboardItem,
+          },
         ]),
       );
       expect(await persist()).toEqual(before);

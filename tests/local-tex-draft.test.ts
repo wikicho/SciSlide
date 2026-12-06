@@ -102,10 +102,10 @@ x`,
         String.raw`\usepackage[foo={x} physics}x`,
         ams,
       ),
-    ).toThrow("괄호");
+    ).toThrow("delimiters");
     expect(() =>
       moveLeadingPackagesToPreamble(String.raw`\require physics x`, ams),
-    ).toThrow("중괄호");
+    ).toThrow("braces");
   });
 });
 

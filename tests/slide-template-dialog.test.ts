@@ -3,12 +3,10 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SlideTemplateDialog } from "../src/components/SlideTemplateDialog";
+import type { DeckSlideLayoutId } from "../src/lib/deck-themes";
 import { renderObjectEquation } from "../src/lib/equation-renderer";
 import { createDemoDeck, type Deck } from "../src/lib/model";
-import {
-  SLIDE_TEMPLATES,
-  type SlideTemplateId,
-} from "../src/lib/slide-templates";
+import { SLIDE_TEMPLATES } from "../src/lib/slide-templates";
 
 // Keep the real layouts and SVG scene. Equation typesetting has its own vector
 // tests; the gallery needs only an asynchronous equation preview here.
@@ -21,7 +19,7 @@ describe("slide template gallery", () => {
   let host: HTMLDivElement;
   let root: Root;
   let opener: HTMLButtonElement;
-  let onChoose: ReturnType<typeof vi.fn<(id: SlideTemplateId) => void>>;
+  let onChoose: ReturnType<typeof vi.fn<(id: DeckSlideLayoutId) => void>>;
   let onClose: ReturnType<typeof vi.fn<() => void>>;
 
   beforeEach(() => {
