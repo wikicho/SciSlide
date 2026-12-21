@@ -104,6 +104,7 @@ export function SlideTemplateDialog({
       <section
         ref={dialog}
         className="template-dialog"
+        data-poster={poster}
         role="dialog"
         aria-modal="true"
         aria-labelledby="template-dialog-title"
@@ -113,34 +114,28 @@ export function SlideTemplateDialog({
         <header>
           <div>
             <div className="template-heading-meta">
-              <span className="library-eyebrow">
-                {poster
-                  ? "POSTER LAYOUTS"
-                  : dedicatedTheme
-                    ? "KEYNOTE WHITE LAYOUTS"
-                    : "SLIDE LAYOUTS"}
-              </span>
+              <h2 id="template-dialog-title">
+                {poster ? "Choose a poster layout" : "Choose a slide layout"}
+              </h2>
               <span className="template-count" aria-live="polite">
                 {visibleLayouts.length +
                   (category === "all" ? userLayouts.length : 0)}{" "}
                 layouts
               </span>
             </div>
-            <h2 id="template-dialog-title">
-              {poster ? "Choose a poster layout." : "Choose a slide layout."}
-            </h2>
             <p id="template-dialog-description">
               {poster
-                ? `${posterDimensionsLabel(deck)}. Two or three research columns.`
+                ? `${posterDimensionsLabel(deck)} · `
                 : dedicatedTheme
-                  ? "Coordinated white layouts with bold type and media placeholders."
-                  : "Scientific and Keynote-inspired starters."}{" "}
+                  ? "Keynote White · "
+                  : ""}
               All objects are editable.
-              {onEditLayout && " Customize a layout to save your own version."}
+              {onEditLayout && " Customize a copy to reuse it later."}
             </p>
           </div>
           <button
-            className="icon-button"
+            type="button"
+            className="template-close"
             aria-label={
               poster ? "Close poster templates" : "Close slide templates"
             }
@@ -157,6 +152,7 @@ export function SlideTemplateDialog({
           >
             {layoutCategories.map((item) => (
               <button
+                type="button"
                 key={item.id}
                 className="template-filter"
                 aria-pressed={category === item.id}
@@ -180,24 +176,18 @@ export function SlideTemplateDialog({
                 aria-label={`Use ${template.name} layout`}
                 onClick={() => onChoose(template.id)}
               >
-                <span
+                <DeferredSlideScene
                   className="template-thumbnail"
-                  style={
-                    poster
-                      ? {
-                          aspectRatio: `${deck.slideSize.width} / ${deck.slideSize.height}`,
-                        }
-                      : undefined
-                  }
-                >
-                  <DeferredSlideScene deck={deck} slide={template.slide} />
-                </span>
+                  deck={deck}
+                  slide={template.slide}
+                  rootRef={grid}
+                />
                 <span className="template-card-label">
                   <span>
                     <strong>{template.name}</strong>
                     <small>{template.description}</small>
                   </span>
-                  <ArrowRight size={16} />
+                  <ArrowRight size={17} aria-hidden="true" />
                 </span>
               </button>
               {onEditLayout && (
@@ -214,7 +204,7 @@ export function SlideTemplateDialog({
           ))}
           {userLayouts.length > 0 && category === "all" && (
             <>
-              <h3 style={{ gridColumn: "1 / -1", margin: 0 }}>Your layouts</h3>
+              <h3>Your layouts</h3>
               {userPreviews.map(({ entry, preview }) => {
                 const compatible = isUserSlideLayoutCompatible(entry, deck);
                 return (
@@ -231,17 +221,12 @@ export function SlideTemplateDialog({
                       }
                       onClick={() => onChooseUserLayout?.(entry.id)}
                     >
-                      <span
+                      <DeferredSlideScene
                         className="template-thumbnail"
-                        style={{
-                          aspectRatio: `${entry.slideSize.width}/${entry.slideSize.height}`,
-                        }}
-                      >
-                        <DeferredSlideScene
-                          deck={preview}
-                          slide={preview.slides[0]}
-                        />
-                      </span>
+                        deck={preview}
+                        slide={preview.slides[0]}
+                        rootRef={grid}
+                      />
                       <span className="template-card-label">
                         <span>
                           <strong>{entry.name}</strong>
@@ -251,7 +236,7 @@ export function SlideTemplateDialog({
                               : `${entry.slideSize.width} × ${entry.slideSize.height} · different page size`}
                           </small>
                         </span>
-                        <ArrowRight size={16} />
+                        <ArrowRight size={17} aria-hidden="true" />
                       </span>
                     </button>
                     {onEditUserLayout && (
@@ -279,14 +264,13 @@ export function SlideTemplateDialog({
           </span>
           <div className="template-footer-actions">
             {onManageUserLayouts && (
-              <button className="button light" onClick={onManageUserLayouts}>
+              <button type="button" onClick={onManageUserLayouts}>
                 Manage user layouts
               </button>
             )}
             {onEditLayout && (
               <button
                 type="button"
-                className="button light"
                 aria-label={
                   poster ? "Customize blank poster" : "Customize blank slide"
                 }
@@ -295,7 +279,11 @@ export function SlideTemplateDialog({
                 <Pencil size={13} aria-hidden="true" /> Customize blank
               </button>
             )}
-            <button className="button light" onClick={() => onChoose("blank")}>
+            <button
+              type="button"
+              className="template-blank"
+              onClick={() => onChoose("blank")}
+            >
               <FilePlus2 size={15} /> {poster ? "Blank poster" : "Blank slide"}
             </button>
           </div>

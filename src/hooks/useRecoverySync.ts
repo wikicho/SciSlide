@@ -72,7 +72,7 @@ export function useRecoverySync({
   notify,
 }: RecoverySyncOptions) {
   const [recoveryLoaded, setRecoveryLoaded] = useState(false);
-  const [recoveryStatus, setRecoveryStatus] = useState("Local workspace");
+  const [recoveryStatus, setRecoveryStatus] = useState("Local recovery");
   const [historySaveError, setHistorySaveError] = useState("");
   const recoveryWritable = useRef(false);
   const lastHistoryError = useRef("");
@@ -134,7 +134,7 @@ export function useRecoverySync({
     const drafts = structuredClone(
       activeEquationDrafts(deck, recoveredDrafts.current),
     );
-    setRecoveryStatus("Saving locally…");
+    setRecoveryStatus("Saving recovery copy…");
     const timer = setTimeout(() => {
       if (session !== documentSession.current || !recoveryWritable.current)
         return;
@@ -155,8 +155,8 @@ export function useRecoverySync({
           if (live && session === documentSession.current)
             setRecoveryStatus(
               storage === "indexeddb"
-                ? "Saved locally"
-                : "Saved locally · limited storage",
+                ? "Recovery copy saved"
+                : "Recovery copy saved · limited storage",
             );
         })
         .catch(() => {

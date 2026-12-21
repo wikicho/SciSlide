@@ -431,7 +431,9 @@ describe("theme selection at presentation startup", () => {
     });
     await render();
     expect(chooserHeading()).toBeTruthy();
-    expect(button("Resume previous work")).toBeTruthy();
+    expect(button("Resume previous work").textContent).toContain(
+      "Newest local revision · 1 slide",
+    );
     expect(host.querySelector(".slide-paper")).toBeNull();
     await persist();
     expect(saveWorkspaceRecovery).not.toHaveBeenCalled();
@@ -449,6 +451,9 @@ describe("theme selection at presentation startup", () => {
     const saves = vi.mocked(saveWorkspaceRecovery).mock.calls.length;
     await click("New presentation");
     expect(chooserHeading()).toBeTruthy();
+    expect(
+      host.querySelector('[aria-label="Resume previous work"]'),
+    ).toBeNull();
     await click("Navy");
     await persist();
     expect(saveWorkspaceRecovery).toHaveBeenCalledTimes(saves);
@@ -456,6 +461,27 @@ describe("theme selection at presentation startup", () => {
     expect(chooserHeading()).toBeUndefined();
     expect(await persist()).toEqual(deck);
     expect(button("Undo · Ctrl+Z").disabled).toBe(true);
+  });
+
+  it("lets Escape return to the current deck from the New document chooser", async () => {
+    const deck = existingDeck();
+    vi.mocked(loadRecovery).mockReturnValue(deck);
+    await render();
+    await click("Resume previous work");
+    await click("New presentation");
+    await click("Poster");
+    await act(async () => {
+      button("3-column poster").dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(chooserHeading()).toBeUndefined();
+    expect(host.querySelector(".slide-paper")).toBeTruthy();
+    expect(await persist()).toEqual(deck);
   });
 
   it("keeps the chooser open after an invalid file, then enters the editor after opening a valid file", async () => {

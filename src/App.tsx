@@ -163,6 +163,7 @@ import {
   deleteUserSlideLayout,
 } from "./lib/user-layouts";
 import type { UserSlideLayout } from "./lib/user-layouts";
+import { Brand } from "./components/Brand";
 import { ThemeChooser } from "./components/ThemeChooser";
 import type { PptxImportWarning } from "./lib/import-pptx";
 import {
@@ -3622,8 +3623,9 @@ export default function App() {
           onHelp={() => setShowHelp(true)}
           onOpen={() => void openDesktopDocument()}
           onRecover={() => void openRecoveryHistory()}
+          previousDocument={canResumeWorkspace ? deck : undefined}
           onResume={
-            canResumeWorkspace
+            canResumeWorkspace && !themeChooserFromEditor
               ? () => {
                   workspaceActive.current = true;
                   setShowThemeChooser(false);
@@ -3678,14 +3680,7 @@ export default function App() {
   return (
     <div className="app-shell" aria-busy={!!busy}>
       <header className="app-header">
-        <div className="brand">
-          <span className="brand-mark">
-            <Atom size={23} />
-          </span>
-          <strong>
-            SciSlide<span className="preview-badge">PREVIEW</span>
-          </strong>
-        </div>
+        <Brand />
         <div className="document-title">
           <input
             aria-label={poster ? "Poster title" : "Presentation title"}
@@ -3743,11 +3738,8 @@ export default function App() {
               className="recovery-state"
               title="Local recovery is separate from saving a portable .scislide file"
             >
-              {historySaveError
-                ? `${recoveryStatus.replace("Saved locally", "Current workspace saved")} · history needs attention`
-                : recoveryStatus === "Local workspace"
-                  ? "Local recovery"
-                  : recoveryStatus}
+              {recoveryStatus}
+              {historySaveError && " · history needs attention"}
             </span>
             {documentFilename && (
               <span className="document-filename">{documentFilename}</span>
@@ -3756,13 +3748,25 @@ export default function App() {
           </span>
         </div>
         <div className="header-actions">
+          <button
+            type="button"
+            className="button save-document"
+            aria-label="Save"
+            title={shortcutTitle("Save .scislide", "save")}
+            disabled={!!busy || hasEditorDialog}
+            onClick={() => void save()}
+          >
+            <Save size={17} aria-hidden="true" /> <span>Save</span>
+          </button>
           {!poster && (
             <button
               className="button light"
+              aria-label="Present"
               title={shortcutTitle("Present", "present")}
+              disabled={!!busy || hasEditorDialog}
               onClick={() => startPresent()}
             >
-              <Presentation size={16} /> Present
+              <Presentation size={17} aria-hidden="true" /> <span>Present</span>
             </button>
           )}
           <ExportMenu
@@ -3857,15 +3861,8 @@ export default function App() {
         <aside className="slide-sidebar">
           <div className="sidebar-heading">
             <span>
-              {poster ? "POSTERS" : "SLIDES"} <b>{deck.slides.length}</b>
+              {poster ? "Posters" : "Slides"} <b>{deck.slides.length}</b>
             </span>
-            <IconButton
-              title={poster ? "Add poster" : "Add slide"}
-              onClick={addSlide}
-              disabled={!!busy || hasEditorDialog}
-            >
-              <Plus size={18} />
-            </IconButton>
           </div>
           <SlideList
             deck={deck}
@@ -3936,20 +3933,11 @@ export default function App() {
               <Trash2 size={15} />
             </IconButton>
           </div>
-          <p className="slide-list-hint">
-            Drag to reorder · {shortcutLabel("copy", keyboardPlatform)} to copy
-            <br />
-            {shortcutLabel("paste", keyboardPlatform)} to paste after selection
-          </p>
         </aside>
         <main className="editor-area">
           <div className="canvas-heading">
             <div>
-              <span>
-                {poster
-                  ? `POSTER · ${posterDimensionsLabel(deck)}`
-                  : "WORKSPACE"}
-              </span>
+              {poster && <span>{posterDimensionsLabel(deck)}</span>}
               <h1
                 title={
                   slide.title || (poster ? "Untitled poster" : "Untitled slide")
@@ -3997,7 +3985,7 @@ export default function App() {
                             ? "Drag to move · Arrow keys to nudge · Shift for larger steps"
                             : slide.objects.length === 0
                               ? "Start with text, an equation, or a figure"
-                              : "Click to select · Shift-click for more · Tab through objects"}
+                              : "Click to select · Double-click to edit text"}
             </span>
             {activeLayoutEdit && (
               <button
@@ -5359,7 +5347,7 @@ export default function App() {
                   <p>
                     {slide.objects.length === 0
                       ? "Add your first idea. You can edit text directly on the slide and adjust its style here."
-                      : "Click an object on the slide to edit it here. Shift-click to select more; use Tab on the canvas to move between objects."}
+                      : "Select text, a figure, or an equation to change its style. Shift-click to select more."}
                   </p>
                   {slide.objects.length === 0 && (
                     <div className="empty-slide-actions">

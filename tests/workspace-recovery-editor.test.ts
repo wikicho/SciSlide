@@ -310,18 +310,18 @@ describe("editor workspace recovery and unapplied equation drafts", () => {
     await render();
     await hydrate(recoveryDeck());
     expect(host.querySelector(".recovery-state")?.textContent).toBe(
-      "Saving locally…",
+      "Saving recovery copy…",
     );
     await tick();
     await input("Presentation title", "Latest edit awaiting storage");
     await act(async () => previousWrite.resolve("indexeddb"));
     expect(host.querySelector(".recovery-state")?.textContent).toBe(
-      "Saving locally…",
+      "Saving recovery copy…",
     );
     await tick();
     await act(async () => currentWrite.resolve("indexeddb"));
     expect(host.querySelector(".recovery-state")?.textContent).toBe(
-      "Saved locally",
+      "Recovery copy saved",
     );
   });
 

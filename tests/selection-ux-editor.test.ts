@@ -246,11 +246,11 @@ describe("selection guidance in the editor", () => {
     );
     await click("Add text");
     expect(host.querySelector(".recovery-state")?.textContent).toBe(
-      "Saving locally…",
+      "Saving recovery copy…",
     );
     await persist();
     expect(host.querySelector(".recovery-state")?.textContent).toContain(
-      "Saved locally",
+      "Recovery copy saved",
     );
     expect(saved.slides[0].objects).toHaveLength(1);
     expect(saved.slides[0].objects[0].type).toBe("text");

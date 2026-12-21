@@ -84,7 +84,11 @@ describe("poster creation chooser", () => {
     await choose("Poster size", "A1");
     await choose("Poster orientation", "landscape");
     await click("2-column poster");
-    expect(host.textContent).toContain("841 × 594 mm");
+    expect(
+      host.querySelector('select[aria-label="Poster size"] option:checked')
+        ?.textContent,
+    ).toContain("841 × 594 mm");
+    expect(host.querySelector("footer")?.textContent).toContain("841 × 594 mm");
     const previews = host.querySelectorAll("svg.slide-scene");
     expect(previews).toHaveLength(2);
     const viewBox = previews[0].getAttribute("viewBox")!.split(" ").map(Number);

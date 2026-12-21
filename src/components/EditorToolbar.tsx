@@ -252,7 +252,6 @@ export function EditorToolbar({
           </IconButton>
         </div>
       </ToolbarMenu>
-      <span className="toolbar-divider" />
       <div className="slide-add-control">
         <button
           type="button"
@@ -272,11 +271,18 @@ export function EditorToolbar({
           <ChevronDown size={14} />
         </button>
       </div>
-      <button className="tool" onClick={insert.text}>
-        <Type size={18} /> Text
+      <span className="toolbar-divider" aria-hidden="true" />
+      <button
+        className="tool"
+        aria-label="Text"
+        title="Insert text"
+        onClick={insert.text}
+      >
+        <Type size={18} /> <span>Text</span>
       </button>
       <button
         className="tool equation-tool"
+        aria-label="Equation"
         title={shortcutTitle("Insert equation", "insertEquation")}
         onPointerDown={(event) => {
           if (
@@ -286,15 +292,16 @@ export function EditorToolbar({
         }}
         onClick={insert.equation}
       >
-        <Sigma size={20} /> Equation
+        <Sigma size={20} /> <span>Equation</span>
       </button>
       <button
         className="tool"
+        aria-label="Figure"
         disabled={busy}
         title="Insert a PNG, JPEG, SVG, or PDF page · up to 20 MB"
         onClick={insert.openFigurePicker}
       >
-        <ImagePlus size={18} /> Figure
+        <ImagePlus size={18} /> <span>Figure</span>
       </button>
 
       <ToolbarMenu
@@ -307,7 +314,7 @@ export function EditorToolbar({
           active={!drawing.tool}
           onClick={() => drawing.chooseTool(null)}
         >
-          <MousePointer2 size={17} />
+          <MousePointer2 size={17} /> <span>Select objects</span>
         </IconButton>
         <IconButton
           title="Draw rectangle"
@@ -432,7 +439,7 @@ export function EditorToolbar({
           aria-pressed={view.inspectorVisible}
           onClick={view.toggleInspector}
         >
-          <Settings2 size={18} /> Format
+          <Settings2 size={18} /> <span>Format</span>
         </button>
       </div>
     </fieldset>

@@ -10,6 +10,7 @@ import {
   type EquationObject,
 } from "../src/lib/model";
 import { loadRecovery, readDeckArchive } from "../src/lib/persistence";
+import { createPosterDeck } from "../src/lib/poster";
 import {
   loadWorkspaceRecovery,
   saveWorkspaceRecovery,
@@ -336,6 +337,22 @@ describe("document recovery history in the editor", () => {
     await click("Open recovery for Older talk");
     expect(title()).toBe("Older talk");
     expect(host.querySelector(".theme-chooser")).toBeNull();
+  });
+
+  it("shows the page type and size of a small poster recovery", async () => {
+    const poster = createPosterDeck({
+      columns: 2,
+      orientation: "landscape",
+      paperSize: "A1",
+    });
+    await recoveryHistory.saveDocumentRecovery("poster-session", poster);
+    vi.mocked(loadRecovery).mockReturnValue(null);
+    await act(async () => root.render(createElement(App)));
+    await click("Recovered documents");
+    await act(() => vi.dynamicImportSettled());
+    const details = host.querySelector(".recovery-history-details");
+    expect(details?.textContent).toContain("1 poster");
+    expect(details?.textContent).toMatch(/\d+\.\d KiB/);
   });
 
   it("cancels replacement of dirty work without changing either recovery", async () => {

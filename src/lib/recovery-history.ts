@@ -35,6 +35,7 @@ const capacityMessage =
 export interface DocumentRecoverySummary {
   id: string;
   deckId: string;
+  documentType?: Deck["documentType"];
   title: string;
   savedAt: string;
   slideCount: number;
@@ -312,6 +313,7 @@ function summary(record: HistoryRecord): DocumentRecoverySummary {
   return {
     id: record.id,
     deckId: recovery.deck.id,
+    documentType: recovery.deck.documentType,
     title: recovery.deck.title,
     savedAt: record.savedAt,
     slideCount: recovery.deck.slides.length,

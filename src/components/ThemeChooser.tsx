@@ -3,29 +3,44 @@ import type { KeyboardEvent } from "react";
 import {
   ArrowRight,
   Check,
-  CircleHelp,
+  ChevronRight,
+  CirclePlay,
+  FileText,
   FolderOpen,
   History,
-  Play,
-  Sparkles,
+  Keyboard,
+  Presentation,
   X,
 } from "lucide-react";
-import { createThemeDeck, DECK_THEMES } from "../lib/deck-themes";
+import {
+  createThemeDeck,
+  DECK_THEMES,
+  getDeckLayouts,
+} from "../lib/deck-themes";
 import type { DeckThemeId } from "../lib/deck-themes";
-import type { PosterSettings } from "../lib/model";
+import type { Deck, PosterSettings } from "../lib/model";
 import {
   createPosterDeck,
+  isPosterDeck,
   POSTER_LAYOUTS,
   POSTER_PAPER_SIZES,
   posterDimensionsLabel,
 } from "../lib/poster";
+import { Brand } from "./Brand";
 import { DeferredSlideScene } from "./DeferredSlideScene";
 import "./ThemeChooser.css";
+
+function documentSummary(deck: Deck) {
+  const unit = isPosterDeck(deck) ? "poster" : "slide";
+  const count = deck.slides.length;
+  return `${deck.title.trim() || "Untitled"} · ${count} ${unit}${count === 1 ? "" : "s"}`;
+}
 
 export function ThemeChooser({
   onChoose,
   onChoosePoster,
   onOpen,
+  previousDocument,
   onResume,
   onRecover,
   onDemo,
@@ -36,6 +51,7 @@ export function ThemeChooser({
   onChoose: (id: DeckThemeId) => void;
   onChoosePoster?: (settings: PosterSettings) => void;
   onOpen: () => void;
+  previousDocument?: Deck;
   onResume?: () => void;
   onRecover?: () => void;
   onDemo?: () => void;
@@ -53,7 +69,6 @@ export function ThemeChooser({
     columns: 3,
   });
   const cards = useRef<Array<HTMLButtonElement | null>>([]);
-  const posterCards = useRef<Array<HTMLButtonElement | null>>([]);
   const previews = useMemo(
     () =>
       DECK_THEMES.map((theme) => ({
@@ -62,32 +77,35 @@ export function ThemeChooser({
       })),
     [],
   );
-  const theme = DECK_THEMES.find((candidate) => candidate.id === selected)!;
   const isPoster = documentType === "poster";
+  const landscape = posterSettings.orientation === "landscape";
   const posterPreviews = useMemo(
     () =>
       isPoster
-        ? POSTER_LAYOUTS.map((layout, index) => ({
-            ...layout,
-            columns: (index + 2) as PosterSettings["columns"],
-            deck: createPosterDeck({
-              paperSize: posterSettings.paperSize,
-              orientation: posterSettings.orientation,
-              columns: (index + 2) as PosterSettings["columns"],
-            }),
-          }))
+        ? POSTER_LAYOUTS.map((layout, index) => {
+            const columns = (index + 2) as PosterSettings["columns"];
+            return {
+              ...layout,
+              columns,
+              deck: createPosterDeck({
+                paperSize: posterSettings.paperSize,
+                orientation: posterSettings.orientation,
+                columns,
+              }),
+            };
+          })
         : [],
     [isPoster, posterSettings.paperSize, posterSettings.orientation],
   );
-  const selectedPoster = posterPreviews.find(
-    (preview) => preview.columns === posterSettings.columns,
-  );
-  const chooser = useRef<HTMLDivElement>(null);
-  const previousBusy = useRef<boolean | undefined>(undefined);
+  const choices = isPoster ? posterPreviews : previews;
+  const current = choices.find((choice) =>
+    "columns" in choice
+      ? choice.columns === posterSettings.columns
+      : choice.id === selected,
+  )!;
 
   useEffect(() => {
     const previous = document.activeElement;
-    cards.current[0]?.focus();
     return () => {
       if (previous instanceof HTMLElement && previous.isConnected)
         previous.focus();
@@ -95,97 +113,113 @@ export function ThemeChooser({
   }, []);
 
   useEffect(() => {
-    const wasBusy = previousBusy.current;
-    previousBusy.current = busy;
-    if (!busy && wasBusy !== false)
-      (isPoster ? posterCards : cards).current
+    if (!busy)
+      cards.current
         .find((card) => card?.getAttribute("aria-checked") === "true")
-        ?.focus();
-  }, [busy, isPoster]);
+        ?.focus({ preventScroll: true });
+  }, [busy]);
+
+  function select(index: number) {
+    const choice = choices[index];
+    if ("columns" in choice) {
+      setPosterSettings((settings) => ({
+        ...settings,
+        columns: choice.columns,
+      }));
+    } else {
+      setSelected(choice.id);
+    }
+  }
 
   function selectWithKeyboard(
     event: KeyboardEvent<HTMLButtonElement>,
     index: number,
   ) {
-    if (busy) return;
-    let next = index;
+    if (busy || event.altKey || event.metaKey || event.ctrlKey) return;
+    let next: number;
     switch (event.key) {
-      case "ArrowRight":
       case "ArrowDown":
-        next = (index + 1) % previews.length;
+      case "ArrowUp": {
+        // Follow the rendered rows when the gallery changes width.
+        const secondRow = cards.current.findIndex(
+          (card) => card && card.offsetTop !== cards.current[0]?.offsetTop,
+        );
+        const step = Math.max(1, secondRow);
+        next = index + (event.key === "ArrowDown" ? step : -step);
         break;
+      }
+      case "ArrowRight":
       case "ArrowLeft":
-      case "ArrowUp":
-        next = (index + previews.length - 1) % previews.length;
+        next = index + (event.key === "ArrowRight" ? 1 : -1);
         break;
       case "Home":
         next = 0;
         break;
       case "End":
-        next = previews.length - 1;
+        next = choices.length - 1;
         break;
       default:
         return;
     }
     event.preventDefault();
-    setSelected(previews[next].id);
+    next = (next + choices.length) % choices.length;
+    select(next);
     cards.current[next]?.focus();
   }
 
-  function selectPosterWithKeyboard(
-    event: KeyboardEvent<HTMLButtonElement>,
-    index: number,
-  ) {
-    if (busy) return;
-    let next = index;
-    switch (event.key) {
-      case "ArrowRight":
-      case "ArrowDown":
-        next = (index + 1) % posterPreviews.length;
-        break;
-      case "ArrowLeft":
-      case "ArrowUp":
-        next = (index + posterPreviews.length - 1) % posterPreviews.length;
-        break;
-      case "Home":
-        next = 0;
-        break;
-      case "End":
-        next = posterPreviews.length - 1;
-        break;
-      default:
-        return;
-    }
-    event.preventDefault();
-    setPosterSettings((current) => ({
-      ...current,
-      columns: posterPreviews[next].columns,
-    }));
-    posterCards.current[next]?.focus();
-  }
-
   return (
-    <div ref={chooser} className="theme-chooser" aria-busy={busy}>
+    <div
+      className="theme-chooser"
+      aria-busy={busy}
+      onKeyDown={(event) => {
+        if (
+          event.key === "Escape" &&
+          onCancel &&
+          !busy &&
+          !event.defaultPrevented &&
+          !event.nativeEvent.isComposing
+        ) {
+          event.preventDefault();
+          onCancel();
+        }
+      }}
+    >
       <header className="theme-chooser-topbar">
-        <div className="theme-chooser-brand">
-          <span className="theme-chooser-logo" aria-hidden="true">
-            <Sparkles size={23} />
-          </span>
-          <span>
-            SciSlide<small>Ideas, beautifully presented.</small>
-          </span>
-        </div>
+        <Brand showVersion />
         <div className="theme-chooser-top-actions">
+          {onDemo && (
+            <button
+              type="button"
+              onClick={onDemo}
+              disabled={busy}
+              aria-label="Explore demo"
+              title="Explore demo"
+            >
+              <CirclePlay size={18} aria-hidden="true" />{" "}
+              <span>Explore demo</span>
+            </button>
+          )}
+          {onRecover && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onRecover}
+              aria-label="Recovered documents"
+              title="Recovered documents"
+            >
+              <History size={18} aria-hidden="true" />{" "}
+              <span>Recovered documents</span>
+            </button>
+          )}
           {onHelp && (
             <button
               type="button"
-              className="theme-chooser-cancel"
               onClick={onHelp}
               disabled={busy}
               aria-label="Keyboard shortcuts"
               title="Keyboard shortcuts"
             >
-              <CircleHelp size={18} aria-hidden="true" />
+              <Keyboard size={19} aria-hidden="true" />
             </button>
           )}
           <button
@@ -193,18 +227,21 @@ export function ThemeChooser({
             className="theme-chooser-open"
             onClick={onOpen}
             disabled={busy}
+            aria-label={isPoster ? "Open document" : "Open presentation"}
+            title="Open a .scislide or .pptx file"
           >
-            <FolderOpen size={17} aria-hidden="true" />{" "}
-            {isPoster ? "Open document" : "Open presentation"}
+            <FolderOpen size={18} aria-hidden="true" />
+            <span>Open{isPoster ? " document" : " presentation"}</span>
           </button>
           {onCancel && (
             <button
               type="button"
-              className="theme-chooser-cancel"
               onClick={onCancel}
               disabled={busy}
+              aria-label="Cancel"
+              title="Cancel (Esc)"
             >
-              <X size={17} aria-hidden="true" /> Cancel
+              <X size={18} aria-hidden="true" /> <span>Cancel</span>
             </button>
           )}
         </div>
@@ -213,292 +250,194 @@ export function ThemeChooser({
         className="theme-chooser-main"
         aria-labelledby="theme-chooser-title"
       >
-        <section className="theme-chooser-intro">
-          {onChoosePoster && (
-            <div
-              className="theme-chooser-document-types"
-              role="group"
-              aria-label="Document type"
-            >
-              <button
-                type="button"
-                aria-pressed={!isPoster}
-                onClick={() => setDocumentType("presentation")}
-                disabled={busy}
-              >
-                Presentation
-              </button>
-              <button
-                type="button"
-                aria-pressed={isPoster}
-                onClick={() => setDocumentType("poster")}
-                disabled={busy}
-              >
-                Poster
-              </button>
-            </div>
-          )}
-          <div className="theme-chooser-eyebrow">
-            {isPoster ? "A NEW RESEARCH POSTER" : "A NEW PRESENTATION"}
-          </div>
-          <h1 id="theme-chooser-title">
-            {isPoster ? "Make room for your research." : "Choose your theme."}
-          </h1>
-          <p>
-            {isPoster
-              ? "Bring your results together on one page."
-              : "Start with a canvas that fits your story."}
-            <br />
-            Make every word, figure and equation your own.
-          </p>
-          {isPoster && (
-            <div className="theme-chooser-poster-settings">
-              <label>
-                Poster size
-                <select
-                  aria-label="Poster size"
-                  value={posterSettings.paperSize}
-                  disabled={busy}
-                  onChange={(event) =>
-                    setPosterSettings((current) => ({
-                      ...current,
-                      paperSize: event.target
-                        .value as PosterSettings["paperSize"],
-                    }))
-                  }
-                >
-                  {POSTER_PAPER_SIZES.map((size) => (
-                    <option key={size.id} value={size.id}>
-                      {size.name} · {size.widthMm} × {size.heightMm} mm
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Orientation
-                <select
-                  aria-label="Poster orientation"
-                  value={posterSettings.orientation}
-                  disabled={busy}
-                  onChange={(event) =>
-                    setPosterSettings((current) => ({
-                      ...current,
-                      orientation: event.target
-                        .value as PosterSettings["orientation"],
-                    }))
-                  }
-                >
-                  <option value="portrait">Portrait</option>
-                  <option value="landscape">Landscape</option>
-                </select>
-              </label>
-            </div>
-          )}
-          <div className="theme-chooser-specs">
-            <span>
-              {selectedPoster
-                ? posterDimensionsLabel(selectedPoster.deck)
-                : "16:9 widescreen"}
-            </span>
-            <span>Editable layouts</span>
-            <span>LaTeX equations</span>
-          </div>
+        <div className="theme-chooser-content">
           {onResume && (
             <button
               type="button"
               className="theme-chooser-resume"
               aria-label="Resume previous work"
+              aria-describedby="previous-document"
               onClick={onResume}
               disabled={busy}
             >
-              <span className="theme-chooser-resume-icon" aria-hidden="true">
-                <History size={21} />
+              <History size={20} aria-hidden="true" />
+              <strong>Resume previous work</strong>
+              <span id="previous-document">
+                {previousDocument
+                  ? documentSummary(previousDocument)
+                  : "Your saved workspace"}
               </span>
-              <span>
-                <strong>Resume previous work</strong>
-                <small>Your saved workspace is ready.</small>
-              </span>
-              <ArrowRight size={18} aria-hidden="true" />
+              <ChevronRight size={19} aria-hidden="true" />
             </button>
           )}
-          {onDemo && (
-            <button
-              type="button"
-              className="theme-chooser-demo"
-              onClick={onDemo}
-              disabled={busy}
-            >
-              <Play size={14} aria-hidden="true" /> Explore demo
-            </button>
-          )}
-          {onRecover && (
-            <button
-              type="button"
-              className="theme-chooser-demo"
-              disabled={busy}
-              onClick={onRecover}
-            >
-              <History size={16} aria-hidden="true" /> Recovered documents
-            </button>
-          )}
-        </section>
-        <section
-          className="theme-chooser-gallery"
-          aria-label={
-            isPoster ? "Choose a poster layout" : "Choose a starting style"
-          }
-        >
-          {isPoster ? (
-            <>
-              <div className="theme-chooser-gallery-heading">
-                <span>RESEARCH POSTER LAYOUTS</span>
-                <span>2 editable layouts</span>
-              </div>
+          <div className="theme-chooser-intro">
+            <div>
+              <h1 id="theme-chooser-title">
+                {isPoster ? "Choose a poster layout." : "Choose your theme."}
+              </h1>
+              <p>
+                {isPoster
+                  ? "Your PDF will match the paper size and orientation you choose."
+                  : "Start with a title slide, then add figures, equations, and results."}
+              </p>
+            </div>
+            {onChoosePoster && (
               <div
-                className="theme-chooser-grid theme-chooser-poster-grid"
-                role="radiogroup"
-                aria-label="Poster layout"
+                className="theme-chooser-document-types"
+                role="group"
+                aria-label="Document type"
               >
-                {posterPreviews.map((preview, index) => (
-                  <button
-                    type="button"
-                    key={preview.id}
-                    ref={(element) => {
-                      posterCards.current[index] = element;
-                    }}
-                    className="theme-chooser-card"
-                    role="radio"
-                    aria-label={`${preview.columns}-column poster`}
-                    aria-checked={posterSettings.columns === preview.columns}
-                    aria-describedby={`poster-description-${preview.id}`}
-                    tabIndex={
-                      posterSettings.columns === preview.columns ? 0 : -1
-                    }
-                    disabled={busy}
-                    onClick={() =>
-                      setPosterSettings((current) => ({
-                        ...current,
-                        columns: preview.columns,
-                      }))
-                    }
-                    onKeyDown={(event) =>
-                      selectPosterWithKeyboard(event, index)
-                    }
-                  >
-                    <span
-                      className="theme-chooser-preview theme-chooser-poster-preview"
-                      style={{
-                        aspectRatio: `${preview.deck.slideSize.width} / ${preview.deck.slideSize.height}`,
-                      }}
-                      aria-hidden="true"
-                    >
-                      <DeferredSlideScene
-                        deck={preview.deck}
-                        slide={preview.deck.slides[0]}
-                      />
-                      {posterSettings.columns === preview.columns && (
-                        <span className="theme-chooser-check">
-                          <Check size={14} />
-                        </span>
-                      )}
-                    </span>
-                    <span className="theme-chooser-card-description">
-                      <strong>{preview.columns} columns</strong>
-                      <span id={`poster-description-${preview.id}`}>
-                        {preview.description}
-                      </span>
-                    </span>
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  aria-pressed={!isPoster}
+                  onClick={() => setDocumentType("presentation")}
+                  disabled={busy}
+                >
+                  <Presentation size={17} aria-hidden="true" /> Presentation
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={isPoster}
+                  onClick={() => setDocumentType("poster")}
+                  disabled={busy}
+                >
+                  <FileText size={17} aria-hidden="true" /> Poster
+                </button>
               </div>
-              <div className="theme-chooser-selected" aria-live="polite">
-                <p>
-                  <strong>
-                    {selectedPoster &&
-                      posterDimensionsLabel(selectedPoster.deck)}
-                    {" · "}
-                    {posterSettings.columns} columns
-                  </strong>
-                  <span>
-                    Edit every heading, text block and figure area. Export a PDF
-                    at your selected paper size.
+            )}
+          </div>
+          <div className={isPoster ? "theme-chooser-poster" : undefined}>
+            {isPoster && (
+              <div className="theme-chooser-poster-settings">
+                <label>
+                  Poster size
+                  <select
+                    aria-label="Poster size"
+                    value={posterSettings.paperSize}
+                    disabled={busy}
+                    onChange={(event) => {
+                      const paperSize = event.target
+                        .value as PosterSettings["paperSize"];
+                      setPosterSettings((settings) => ({
+                        ...settings,
+                        paperSize,
+                      }));
+                    }}
+                  >
+                    {POSTER_PAPER_SIZES.map((size) => (
+                      <option key={size.id} value={size.id}>
+                        {size.name} · {landscape ? size.heightMm : size.widthMm}{" "}
+                        × {landscape ? size.widthMm : size.heightMm} mm
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Orientation
+                  <select
+                    aria-label="Poster orientation"
+                    value={posterSettings.orientation}
+                    disabled={busy}
+                    onChange={(event) => {
+                      const orientation = event.target
+                        .value as PosterSettings["orientation"];
+                      setPosterSettings((settings) => ({
+                        ...settings,
+                        orientation,
+                      }));
+                    }}
+                  >
+                    <option value="portrait">Portrait</option>
+                    <option value="landscape">Landscape</option>
+                  </select>
+                </label>
+              </div>
+            )}
+            <div
+              className="theme-chooser-grid"
+              role="radiogroup"
+              aria-label={isPoster ? "Poster layout" : "Presentation theme"}
+            >
+              {choices.map((preview, index) => (
+                <button
+                  type="button"
+                  key={preview.id}
+                  ref={(element) => {
+                    cards.current[index] = element;
+                  }}
+                  className="theme-chooser-card"
+                  role="radio"
+                  aria-label={
+                    "columns" in preview
+                      ? `${preview.columns}-column poster`
+                      : preview.name
+                  }
+                  aria-checked={current === preview}
+                  aria-describedby={`theme-description-${preview.id}`}
+                  tabIndex={current === preview ? 0 : -1}
+                  disabled={busy}
+                  onClick={() => select(index)}
+                  onKeyDown={(event) => selectWithKeyboard(event, index)}
+                >
+                  <span className="theme-chooser-preview" aria-hidden="true">
+                    <DeferredSlideScene
+                      deck={preview.deck}
+                      slide={preview.deck.slides[0]}
+                    />
+                    {current === preview && (
+                      <span className="theme-chooser-check">
+                        <Check size={15} strokeWidth={3} />
+                      </span>
+                    )}
                   </span>
-                </p>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="theme-chooser-gallery-heading">
-                <span>CURATED THEMES</span>
-                <span>{previews.length} starting points</span>
-              </div>
-              <div
-                className="theme-chooser-grid"
-                role="radiogroup"
-                aria-label="Presentation theme"
-              >
-                {previews.map((preview, index) => (
-                  <button
-                    type="button"
-                    key={preview.id}
-                    ref={(element) => {
-                      cards.current[index] = element;
-                    }}
-                    className="theme-chooser-card"
-                    role="radio"
-                    aria-label={preview.name}
-                    aria-checked={selected === preview.id}
-                    aria-describedby={`theme-description-${preview.id}`}
-                    tabIndex={selected === preview.id ? 0 : -1}
-                    disabled={busy}
-                    onClick={() => setSelected(preview.id)}
-                    onKeyDown={(event) => selectWithKeyboard(event, index)}
-                  >
-                    <span className="theme-chooser-preview" aria-hidden="true">
-                      <DeferredSlideScene
-                        deck={preview.deck}
-                        slide={preview.deck.slides[0]}
-                      />
-                      {selected === preview.id && (
-                        <span className="theme-chooser-check">
-                          <Check size={14} />
-                        </span>
-                      )}
-                    </span>
-                    <span className="theme-chooser-card-description">
-                      <strong>{preview.name}</strong>
-                      <span id={`theme-description-${preview.id}`}>
-                        {preview.description}
+                  <span className="theme-chooser-card-description">
+                    <strong>
+                      {"columns" in preview
+                        ? `${preview.columns} columns`
+                        : preview.name}
+                    </strong>
+                    {"palette" in preview && (
+                      <span
+                        className="theme-chooser-palette"
+                        aria-hidden="true"
+                      >
+                        {[
+                          preview.palette.background,
+                          preview.palette.ink === preview.palette.accent
+                            ? preview.palette.muted
+                            : preview.palette.ink,
+                          preview.palette.accent,
+                        ].map((color, i) => (
+                          <i key={i} style={{ background: color }} />
+                        ))}
                       </span>
+                    )}
+                    <span
+                      id={`theme-description-${preview.id}`}
+                      className="screen-reader-only"
+                    >
+                      {preview.description}
                     </span>
-                  </button>
-                ))}
-              </div>
-              <div className="theme-chooser-selected" aria-live="polite">
-                <span className="theme-chooser-palette" aria-hidden="true">
-                  {[
-                    theme.palette.background,
-                    theme.palette.ink,
-                    theme.palette.accent,
-                  ].map((color, index) => (
-                    <i key={index} style={{ background: color }} />
-                  ))}
-                </span>
-                <p>
-                  <strong>{theme.name}</strong>
-                  <span>{theme.detail}</span>
-                </p>
-              </div>
-            </>
-          )}
-        </section>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       </main>
       <footer className="theme-chooser-footer">
-        <p>
-          {isPoster
-            ? "One editable research poster, ready for your findings."
-            : "One title slide to begin. Add layouts as your story grows."}
-        </p>
+        <div
+          className="theme-chooser-selected"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          <strong>{current.name}</strong>
+          <span>
+            {isPoster
+              ? posterDimensionsLabel(current.deck)
+              : `16:9 widescreen · ${getDeckLayouts(current.deck).filter((layout) => layout.id !== "blank").length} editable layouts`}
+          </span>
+        </div>
         <button
           type="button"
           className="theme-chooser-create"
@@ -516,7 +455,7 @@ export function ThemeChooser({
             : isPoster
               ? "Create poster"
               : "Create presentation"}
-          <ArrowRight size={17} aria-hidden="true" />
+          <ArrowRight size={18} aria-hidden="true" />
         </button>
       </footer>
     </div>

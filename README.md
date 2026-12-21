@@ -2,13 +2,13 @@
 
 A scientific presentation editor with editable equations, vector output, and an Electron desktop host.
 
-[Documentation Wiki](https://github.com/wikicho/SciSlide/wiki) · [Downloads](https://github.com/wikicho/SciSlide/releases/tag/v0.7.5) · [Report an issue](https://github.com/wikicho/SciSlide/issues)
+[Documentation Wiki](https://github.com/wikicho/SciSlide/wiki) · [Downloads](https://github.com/wikicho/SciSlide/releases/tag/v0.7.8) · [Report an issue](https://github.com/wikicho/SciSlide/issues)
 
-This source tree builds the **0.7.7-preview.1** local development preview. It retains the larger presenter notes and compact timer from 0.7.5, with editable charts and diagrams, reusable and linked layouts, group geometry, and new presentation controls. The GitHub download links below are for the published 0.7.5 release.
+**SciSlide 0.7.8** brings live theme and poster previews, keyboard navigation in the theme gallery and a Save button in the editor header. The editor shows file saves and automatic recovery separately. You can also create editable charts, diagrams and Feynman diagrams from the Insert menu.
 
-Version **0.7.5** gives speaker notes a larger, scrollable pane and moves the presentation timer into a compact overlay with controls for target time, pause, and reset. The [0.7.4 release](https://github.com/wikicho/SciSlide/releases/tag/v0.7.4) improved windowed canvas zoom and recovery history. The [0.7.3 release notes](https://github.com/wikicho/SciSlide/releases/tag/v0.7.3) describe the PowerPoint export fixes. The Keynote import improvements are described in the [0.7.2 release notes](https://github.com/wikicho/SciSlide/releases/tag/v0.7.2). It includes the macOS fullscreen audience placement fix from [0.7.1](https://github.com/wikicho/SciSlide/releases/tag/v0.7.1). See the [previous 0.6.10 release](https://github.com/wikicho/SciSlide/releases/tag/v0.6.10) for the save and recovery improvements.
+Version **0.7.5** gave speaker notes a larger, scrollable pane and moved the presentation timer into a compact overlay with controls for target time, pause, and reset. The [0.7.4 release](https://github.com/wikicho/SciSlide/releases/tag/v0.7.4) improved windowed canvas zoom and recovery history. The [0.7.3 release notes](https://github.com/wikicho/SciSlide/releases/tag/v0.7.3) describe the PowerPoint export fixes. The Keynote import improvements are described in the [0.7.2 release notes](https://github.com/wikicho/SciSlide/releases/tag/v0.7.2). It includes the macOS fullscreen audience placement fix from [0.7.1](https://github.com/wikicho/SciSlide/releases/tag/v0.7.1). See the [previous 0.6.10 release](https://github.com/wikicho/SciSlide/releases/tag/v0.6.10) for the save and recovery improvements.
 
-See the [v0.7.5 release notes](docs/releases/v0.7.5.md) and the [improvement status audit](docs/specifications/improvement-status-2026-11-14.md) for completed work, remaining checks and the distinction between source changes and installed-build validation.
+See the [v0.7.8 release notes](docs/releases/v0.7.8.md) and the [improvement status audit](docs/specifications/improvement-status-2026-11-14.md) for completed work, remaining checks and the distinction between source changes and installed-build validation.
 
 The shared React/TypeScript editor runs in a browser or Electron. MathJax provides immediate equation previews and font-aware inline formulas inside text; the desktop app can explicitly compile equations with installed LaTeX or XeLaTeX on supported Linux and macOS systems. Fourteen existing starter layouts combine scientific structure with minimal Keynote-inspired composition; the **Keynote White** theme adds a dedicated set of fifteen coordinated layouts. Drawing, groups, smart guides, equal-spacing commands and an object/layer list help compose slides. Figures support SVG/PNG/JPEG import and PDF page selection, reversible cropping, enlarged insets and replacement without rebuilding the layout. A personal equation library, separate presenter display and recovery of unfinished equation drafts extend the authoring workflow. The included three-slide cosmology deck uses synthetic demonstration data. Compatible installed AI CLIs generate editable slide drafts. Deck-wide page numbers, embedded video, and ordered click-triggered builds remain available.
 
@@ -22,16 +22,16 @@ Local installers default to `release/v<version>/macos/`, `windows/` or `linux/`.
 
 ## Download desktop builds
 
-The **v0.7.5 development prerelease** downloads are provided through [GitHub Releases](https://github.com/wikicho/SciSlide/releases/tag/v0.7.5):
+The **v0.7.8 development prerelease** downloads are provided through [GitHub Releases](https://github.com/wikicho/SciSlide/releases/tag/v0.7.8):
 
 | System                            | Download                                                                                                                                                                                                                                             |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS Apple Silicon (M1 or later) | [arm64 `.pkg`](https://github.com/wikicho/SciSlide/releases/download/v0.7.5/SciSlide-0.7.5-macos-arm64-unsigned.pkg)                                                                                                                                 |
-| macOS Intel                       | [x64 `.pkg`](https://github.com/wikicho/SciSlide/releases/download/v0.7.5/SciSlide-0.7.5-macos-x64-unsigned.pkg)                                                                                                                                     |
-| Windows Intel/AMD x64             | [setup `.exe`](https://github.com/wikicho/SciSlide/releases/download/v0.7.5/SciSlide-0.7.5-windows-x64-setup-unsigned.exe) · [portable `.zip`](https://github.com/wikicho/SciSlide/releases/download/v0.7.5/SciSlide-0.7.5-windows-x64-portable.zip) |
-| Linux Intel/AMD x64               | [`.deb` / amd64](https://github.com/wikicho/SciSlide/releases/download/v0.7.5/SciSlide-0.7.5-linux-x64.deb)                                                                                                                                          |
+| macOS Apple Silicon (M1 or later) | [arm64 `.pkg`](https://github.com/wikicho/SciSlide/releases/download/v0.7.8/SciSlide-0.7.8-macos-arm64-unsigned.pkg)                                                                                                                                 |
+| macOS Intel                       | [x64 `.pkg`](https://github.com/wikicho/SciSlide/releases/download/v0.7.8/SciSlide-0.7.8-macos-x64-unsigned.pkg)                                                                                                                                     |
+| Windows Intel/AMD x64             | [setup `.exe`](https://github.com/wikicho/SciSlide/releases/download/v0.7.8/SciSlide-0.7.8-windows-x64-setup-unsigned.exe) · [portable `.zip`](https://github.com/wikicho/SciSlide/releases/download/v0.7.8/SciSlide-0.7.8-windows-x64-portable.zip) |
+| Linux Intel/AMD x64               | [`.deb` / amd64](https://github.com/wikicho/SciSlide/releases/download/v0.7.8/SciSlide-0.7.8-linux-x64.deb)                                                                                                                                          |
 
-The release workflow produces matching SHA-256 checksum files and installation instructions alongside the packages. macOS installers are unsigned and unnotarized; Windows distributions are unsigned. System security policies may block installation or launch. See the [macOS](desktop/MACOS.md), [Windows](desktop/WINDOWS.md) or [Linux](desktop/LINUX.md) installation guide and the [v0.7.5 release notes](docs/releases/v0.7.5.md). Node.js and TeX are not required for MathJax editing.
+The release workflow produces matching SHA-256 checksum files and installation instructions alongside the packages. macOS installers are unsigned and unnotarized; Windows distributions are unsigned. System security policies may block installation or launch. See the [macOS](desktop/MACOS.md), [Windows](desktop/WINDOWS.md) or [Linux](desktop/LINUX.md) installation guide and the [v0.7.8 release notes](docs/releases/v0.7.8.md). Node.js and TeX are not required for MathJax editing.
 
 The **SciSlide development release** workflow runs when versioned release notes in `docs/releases/` change on `main`, builds all five distributions from that commit, verifies architecture/checksums and publishes one `v<package-version>` development prerelease with all distributions, checksums and platform guides. Manual dispatch remains available for a requested `main` commit; its publication option defaults off. Packaging and automated checks do not replace complete physical-device validation.
 
@@ -68,7 +68,7 @@ pnpm preview
 pnpm desktop:package
 ```
 
-This creates an app for the current operating system and CPU architecture in `release/work/v<version>/`. For the current development version on Linux x64, launch `release/work/v0.7.7-preview.1/SciSlide-linux-x64/scislide`. Use `--platform`, `--arch`, and `--out` to specify a target, and explicitly pass `--overwrite` to replace existing output. The app includes the editor, Electron runtime, desktop host, and dependency licenses. A TeX distribution is not bundled.
+This creates an app for the current operating system and CPU architecture in `release/work/v<version>/`. For the current development version on Linux x64, launch `release/work/v0.7.8/SciSlide-linux-x64/scislide`. Use `--platform`, `--arch`, and `--out` to specify a target, and explicitly pass `--overwrite` to replace existing output. The app includes the editor, Electron runtime, desktop host, and dependency licenses. A TeX distribution is not bundled.
 
 Build a **Linux x64 `.deb` package** on Debian/Ubuntu with `dpkg-deb` installed:
 
@@ -76,12 +76,12 @@ Build a **Linux x64 `.deb` package** on Debian/Ubuntu with `dpkg-deb` installed:
 pnpm desktop:package:linux --arch=x64
 ```
 
-This creates `release/v0.7.7-preview.1/linux/SciSlide-0.7.7-preview.1-linux-x64.deb`, its SHA-256 file and `LINUX-INSTALL.md`. The complete app folder is kept separately at `release/work/v0.7.7-preview.1/SciSlide-linux-x64/`. Paths follow the package version; `--out` selects an exact custom output directory for both installers and the app. Debian's architecture name is **amd64**. Verify and install the local package:
+This creates `release/v0.7.8/linux/SciSlide-0.7.8-linux-x64.deb`, its SHA-256 file and `LINUX-INSTALL.md`. The complete app folder is kept separately at `release/work/v0.7.8/SciSlide-linux-x64/`. Paths follow the package version; `--out` selects an exact custom output directory for both installers and the app. Debian's architecture name is **amd64**. Verify and install the local package:
 
 ```sh
-cd release/v0.7.7-preview.1/linux
-sha256sum -c SciSlide-0.7.7-preview.1-linux-x64.deb.sha256
-sudo apt install ./SciSlide-0.7.7-preview.1-linux-x64.deb
+cd release/v0.7.8/linux
+sha256sum -c SciSlide-0.7.8-linux-x64.deb.sha256
+sudo apt install ./SciSlide-0.7.8-linux-x64.deb
 scislide
 ```
 
@@ -97,7 +97,7 @@ pnpm desktop:package:mac
 pnpm desktop:package:mac --arch=arm64
 ```
 
-The current source defaults to output paths `release/v0.7.7-preview.1/macos/SciSlide-0.7.7-preview.1-macos-arm64-unsigned.pkg` and `release/v0.7.7-preview.1/macos/SciSlide-0.7.7-preview.1-macos-x64-unsigned.pkg`. Each installer also has a SHA-256 checksum file. The installation location is `/Applications/SciSlide.app`. See the [macOS installation guide](desktop/MACOS.md) for architecture selection and current limitations.
+The current source defaults to output paths `release/v0.7.8/macos/SciSlide-0.7.8-macos-arm64-unsigned.pkg` and `release/v0.7.8/macos/SciSlide-0.7.8-macos-x64-unsigned.pkg`. Each installer also has a SHA-256 checksum file. The installation location is `/Applications/SciSlide.app`. See the [macOS installation guide](desktop/MACOS.md) for architecture selection and current limitations.
 
 The default `.pkg` implementation uses [Electron's official pure JavaScript packaging](https://packages.electronjs.org/osx-sign/v2.6.0/index.html#pure-javascript-packaging), so it also works on Linux. On macOS with Xcode Command Line Tools, use `pnpm desktop:package:mac --implementation=native` to package with Apple's `pkgbuild` and `productbuild`. **Both methods produce development installers without Developer ID signing or notarization.** macOS security policies may block installation or launch. The packaging process does not change system security settings.
 
@@ -111,7 +111,7 @@ pnpm desktop:package:win
 pnpm desktop:package:win --portable-only
 ```
 
-This command always targets **Intel/AMD x64**, regardless of the build host. The current source creates `release/v0.7.7-preview.1/windows/SciSlide-0.7.7-preview.1-windows-x64-setup-unsigned.exe` and `release/v0.7.7-preview.1/windows/SciSlide-0.7.7-preview.1-windows-x64-portable.zip`, with SHA-256 checksum files. The installer uses an x64 bootstrap executable, installs for the current user under `%LOCALAPPDATA%\Programs\SciSlide`, and adds a Start menu shortcut. The portable ZIP contains the complete app folder; extract it and launch `SciSlide-win32-x64/scislide.exe`. No Node.js or TeX installation is needed to run MathJax editing.
+This command always targets **Intel/AMD x64**, regardless of the build host. The current source creates `release/v0.7.8/windows/SciSlide-0.7.8-windows-x64-setup-unsigned.exe` and `release/v0.7.8/windows/SciSlide-0.7.8-windows-x64-portable.zip`, with SHA-256 checksum files. The installer uses an x64 bootstrap executable, installs for the current user under `%LOCALAPPDATA%\Programs\SciSlide`, and adds a Start menu shortcut. The portable ZIP contains the complete app folder; extract it and launch `SciSlide-win32-x64/scislide.exe`. No Node.js or TeX installation is needed to run MathJax editing.
 
 See the [Windows installation and build guide](desktop/WINDOWS.md) for compiler selection, checksums and platform limits. The **Windows x64 development distributions** Actions workflow builds on a Windows x64 runner, verifies the executable architectures and hashes, and checks installation/uninstallation in a temporary directory. Its versioned downloadable artifacts contain both distributions and are retained for 30 days. Windows 10 or later is required; physical Windows 10/11 editing and export validation remains open. Local LaTeX compilation is currently disabled on Windows.
 
@@ -159,7 +159,7 @@ Commands return structured JSON and stable native IDs. Batches are validated bef
 
 ## Using the Editor
 
-SciSlide starts with **Choose your theme**. Select **Scientific**, **Minimal White**, **Minimal Black**, **Navy**, **Keynote White**, **Geometric**, **Dune**, or **Ocean**, then choose **Create presentation** to begin with one editable title slide. Geometric, Dune and Ocean offer simple, editable covers inspired by common presentation design styles. Keynote White starts with a white background, black text and bundled Inter typography, and **New slide** opens its coordinated fifteen-layout gallery. The other themes retain the existing fourteen-layout picker. Added layouts and blank slides inherit the selected theme. Use **Open presentation** to open a `.scislide` file or import a PowerPoint `.pptx` file, **Resume previous work** to continue a recovered workspace, or **Explore demo** to try the sample deck. The chooser preserves recovered work until you explicitly choose how to continue. **New presentation** opens the chooser again; **Cancel** returns to the current deck.
+SciSlide starts with **Choose your theme**. Select **Scientific**, **Minimal White**, **Minimal Black**, **Navy**, **Keynote White**, **Geometric**, **Dune**, or **Ocean**, then choose **Create presentation** to begin with one editable title slide. Geometric, Dune and Ocean offer simple, editable covers inspired by common presentation design styles. Keynote White starts with a white background, black text and bundled Inter typography, and **Choose slide layout** opens its coordinated fifteen-layout gallery. The other themes retain the existing fourteen-layout picker. Added layouts and blank slides inherit the selected theme. Use **Open presentation** to open a `.scislide` file or import a PowerPoint `.pptx` file, **Resume previous work** to continue a recovered workspace, or **Explore demo** to try the sample deck. The chooser preserves recovered work until you explicitly choose how to continue. **New presentation** opens the chooser again; **Cancel** returns to the current deck.
 
 In the Electron desktop app, **Open** accepts multiple `.scislide` and `.pptx` files and opens each in its own editor window. Opening another file keeps the current document and its unsaved edits in place. File-manager opens and command-line file arguments also use separate windows; opening the same `.scislide` file again focuses its existing window. Each window has its own Save destination, Undo history, local workspace recovery and close confirmation. Native menu commands follow the focused editor. Recently edited documents remain available in the shared recovery history.
 
@@ -387,7 +387,7 @@ The bundled Nanum Gothic fonts are unchanged static TrueType files from a pinned
 
 In **Format → Document → Linked master**, select another slide in the same presentation as the shared layout source. Its background and fixed artwork update across its linked slides. Title, text, photo and video placeholders share the master’s position and size while each slide keeps its own content. Selecting **None** keeps the current layout as an independent copy.
 
-Open **Choose slide layout** next to **New slide**. **Keynote White** has its own fifteen-layout gallery. The other themes offer **All layouts**, **Scientific** and **Keynote-inspired** filters. Choose a layout or **Blank slide** to insert a new slide after the current slide. Insertion is one undoable edit.
+Open **Choose slide layout** with the arrow next to **+ Slide** in the toolbar. **Keynote White** has its own fifteen-layout gallery. The other themes offer **All layouts**, **Scientific** and **Keynote-inspired** filters. Choose a layout or **Blank slide** to insert a new slide after the current slide. Insertion is one undoable edit.
 
 Choose **Customize** on a built-in layout or **Customize blank** to edit a copy on the canvas. Move, resize, style or remove objects, then choose **Save layout → Save as new layout**. Reuse it from **Your layouts** in the gallery. Choose **Edit layout** on a saved layout and use **Save layout → Update** to change the saved template. The editing copy is a slide in the current file. Each slide created from the layout has its own editable copy of the content. **File → User layouts** can also save any current slide. Saved layouts are local and require a document with matching page dimensions.
 

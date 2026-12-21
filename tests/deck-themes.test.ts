@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { version } from "../package.json";
 import { ThemeChooser } from "../src/components/ThemeChooser";
 import {
   createThemeDeck,
@@ -265,6 +266,9 @@ describe("full-screen theme chooser", () => {
 
   it("shows editable slide previews and creates only after an explicit choice", async () => {
     await render();
+    expect(host.querySelector(".brand-version")?.textContent).toBe(
+      `v${version}`,
+    );
     expect(host.querySelector("h1")?.textContent).toBe("Choose your theme.");
     expect(host.querySelectorAll("[role=radio]")).toHaveLength(
       DECK_THEMES.length,
@@ -303,6 +307,53 @@ describe("full-screen theme chooser", () => {
       expect(button(next).tabIndex).toBe(0);
       expect(document.activeElement).toBe(button(next));
     }
+    expect(onChoose).not.toHaveBeenCalled();
+  });
+
+  it.each([2, 4])(
+    "moves vertically in a %i-column theme gallery without creating a deck",
+    async (columns) => {
+      await render();
+      const cards = [
+        ...host.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+      ];
+      cards.forEach((card, index) => {
+        Object.defineProperty(card, "offsetTop", {
+          value: 100 + 200 * Math.floor(index / columns),
+        });
+      });
+      const move = async (key: string) => {
+        await act(async () => {
+          document.activeElement!.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        });
+      };
+      await move("ArrowDown");
+      expect(document.activeElement).toBe(cards[columns]);
+      expect(cards[columns].getAttribute("aria-checked")).toBe("true");
+      expect(
+        host.querySelector(".theme-chooser-selected strong")?.textContent,
+      ).toBe(DECK_THEMES[columns].name);
+      await move("ArrowUp");
+      expect(document.activeElement).toBe(cards[0]);
+      await move("ArrowUp");
+      expect(document.activeElement).toBe(cards.at(-columns));
+      expect(onChoose).not.toHaveBeenCalled();
+    },
+  );
+
+  it("announces the available starter layouts for the selected theme", async () => {
+    await render();
+    const summary = host.querySelector("footer [aria-live=polite]")!;
+    expect(summary.textContent).toContain("14 editable layouts");
+    await click(button("Keynote White"));
+    expect(summary.textContent).toContain("Keynote White");
+    expect(summary.textContent).toContain("15 editable layouts");
     expect(onChoose).not.toHaveBeenCalled();
   });
 

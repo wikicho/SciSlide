@@ -1,10 +1,10 @@
 # Editing slides
 
-These instructions describe the **0.7.5 development source**; use a newly built package for the changes below. Start with [[Getting-Started]] or see [[Keyboard-Shortcuts]] for platform-specific commands.
+These instructions describe the **0.7.8 development source**; use a newly built package for the changes below. Start with [[Getting-Started]] or see [[Keyboard-Shortcuts]] for platform-specific commands.
 
 ## Slides and layouts
 
-Open **Choose slide layout** next to **New slide**. Applying a layout or choosing **Blank slide** inserts it after the current slide. Keynote White has fifteen layouts. The other presentation themes share fourteen Scientific and Keynote-inspired layouts with category filters.
+Open **Choose slide layout** with the arrow next to **+ Slide** in the toolbar. Applying a layout or choosing **Blank slide** inserts it after the current slide. Keynote White has fifteen layouts. The other presentation themes share fourteen Scientific and Keynote-inspired layouts with category filters.
 
 Drag a thumbnail above or below another to reorder slides. The teal insertion line shows the destination; dragging near the list's edges scrolls it. Press **Escape** or release outside the list to cancel. **Move slide up/down** buttons offer another route. Reordering is undoable and updates page numbers and export order.
 

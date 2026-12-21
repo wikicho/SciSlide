@@ -67,9 +67,7 @@ export function SaveChangesDialog({
       >
         <h2 id="save-changes-title">Save changes before continuing?</h2>
         <p id="save-changes-description">
-          {hasDrafts
-            ? `“${title}” has unsaved changes. ${allowRecovery ? "Keep a recovery copy, discard the changes, or cancel to keep editing." : "Discard the changes, or cancel to keep editing."}`
-            : `“${title}” has unsaved changes. Save the presentation, discard the changes, or cancel to keep editing.`}
+          “{title}” has unsaved changes. Cancel to keep editing.
         </p>
         {hasDrafts && (
           <p id="save-changes-drafts" className="save-changes-drafts">
@@ -81,16 +79,20 @@ export function SaveChangesDialog({
         )}
         {allowRecovery && (
           <p className="save-changes-recovery-hint">
-            Keep a recovery copy to preserve this session and unfinished
-            equation drafts locally. Previously saved recovery copies remain
-            available until removed in Recovered documents.
+            A recovery copy keeps your work and unfinished equation drafts on
+            this device. Find it later in Recovered documents.
           </p>
         )}
         <div className="save-changes-actions">
           <button data-cancel onClick={() => onChoose("cancel")}>
             Cancel
           </button>
-          <button onClick={() => onChoose("discard")}>Discard changes</button>
+          <button
+            className="discard-changes"
+            onClick={() => onChoose("discard")}
+          >
+            Discard changes
+          </button>
           {allowRecovery && (
             <button
               className={hasDrafts ? "primary-button" : undefined}

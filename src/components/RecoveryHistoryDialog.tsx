@@ -3,6 +3,12 @@ import { History, Trash2, X } from "lucide-react";
 import type { DocumentRecoverySummary } from "../lib/recovery-history";
 import "./RecoveryHistoryDialog.css";
 
+function recoverySize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+}
+
 export function RecoveryHistoryDialog({
   entries,
   unavailableCount,
@@ -105,9 +111,8 @@ export function RecoveryHistoryDialog({
           </button>
         </header>
         <p id="recovery-history-description">
-          Open a local recovery copy to keep editing. Each work session has its
-          own copy, including unfinished equation drafts. Save as .scislide to
-          keep a portable file.
+          Each local copy includes your unfinished equation drafts. Open a copy
+          to continue editing or save it as a .scislide file.
         </p>
         <p className="recovery-history-limit">
           Up to 10 copies and 100 MiB. Older copies stay until you remove them.
@@ -133,7 +138,7 @@ export function RecoveryHistoryDialog({
             {entries.map((entry) => (
               <li key={entry.id}>
                 <div className="recovery-history-details">
-                  <h3>{entry.title || "Untitled presentation"}</h3>
+                  <h3>{entry.title || "Untitled"}</h3>
                   <time dateTime={entry.savedAt}>
                     {new Date(entry.savedAt).toLocaleString(undefined, {
                       dateStyle: "medium",
@@ -142,11 +147,12 @@ export function RecoveryHistoryDialog({
                   </time>
                   <p>
                     {entry.slideCount}{" "}
-                    {entry.slideCount === 1 ? "slide" : "slides"}
+                    {entry.documentType === "poster" ? "poster" : "slide"}
+                    {entry.slideCount !== 1 && "s"}
                     {entry.draftCount
                       ? ` · ${entry.draftCount} unfinished equation ${entry.draftCount === 1 ? "draft" : "drafts"}`
                       : ""}{" "}
-                    · {(entry.bytes / (1024 * 1024)).toFixed(1)} MiB
+                    · {recoverySize(entry.bytes)}
                   </p>
                 </div>
                 {removing === entry.id ? (
@@ -156,8 +162,8 @@ export function RecoveryHistoryDialog({
                     aria-label={`Remove recovery for ${entry.title}`}
                   >
                     <p>
-                      Remove this recovery copy? Your open presentation and
-                      saved files stay available.
+                      Remove this recovery copy? Your open document and saved
+                      files stay available.
                     </p>
                     <button disabled={busy} onClick={() => setRemoving(null)}>
                       Cancel removal

@@ -347,6 +347,7 @@ describe("OS-specific keyboard commands in the editor", () => {
     vi.mocked(readDeckArchive).mockResolvedValue(loaded);
     await act(async () => nativeBridge.document?.());
     expect(button("Save .scislide").matches(":disabled")).toBe(true);
+    expect(button("Save").disabled).toBe(true);
     await command("save");
     expect(bridge.saveDocument).not.toHaveBeenCalled();
     await act(async () =>
@@ -358,6 +359,7 @@ describe("OS-specific keyboard commands in the editor", () => {
     expect(host.querySelector('[role="alertdialog"]')).toBeTruthy();
     await click("Discard changes");
     expect(button("Save .scislide").matches(":disabled")).toBe(false);
+    expect(button("Save").disabled).toBe(false);
     expect(await persist()).toEqual(loaded);
   });
 
@@ -817,6 +819,22 @@ describe("OS-specific keyboard commands in the editor", () => {
         Object.defineProperty(document, "execCommand", previousExecCommand);
       else Reflect.deleteProperty(document, "execCommand");
     }
+  });
+
+  it("saves a portable file from the header without opening the File menu", async () => {
+    await render("Linux x86_64");
+    expect(
+      host.querySelector(".header-actions")?.contains(button("Save")),
+    ).toBe(true);
+    await click("Save");
+    expect(buildDeckArchive).toHaveBeenCalledExactlyOnceWith(deck);
+    expect(downloadBlob).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Blob),
+      "Keyboard integration.scislide",
+    );
+    expect(
+      host.querySelector('[aria-label="Document save status"]')?.textContent,
+    ).toBe("Downloaded .scislide");
   });
 
   it("separates downloaded files from local recovery and marks later edits as unsaved", async () => {

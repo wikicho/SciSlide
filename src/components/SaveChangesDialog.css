@@ -3,10 +3,12 @@
 }
 .save-changes-dialog {
   width: min(560px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
   padding: 28px;
   border-radius: 16px;
   background: #fff;
-  color: #1f2937;
+  color: var(--ui-ink);
   box-shadow: 0 24px 64px #0004;
 }
 .save-changes-dialog h2 {
@@ -28,17 +30,31 @@
   gap: 8px;
   margin-top: 24px;
 }
+.save-changes-actions:has(button:nth-child(4)) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.save-changes-actions .discard-changes {
+  color: #b91c1c;
+}
 .save-changes-actions button {
-  padding: 9px 12px;
-  border: 1px solid #d1d5db;
-  border-radius: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  font-weight: 600;
   background: #fff;
   cursor: pointer;
 }
 .save-changes-actions .primary-button {
-  background: #4338ca;
-  border-color: #4338ca;
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
   color: #fff;
+}
+.save-changes-actions button:not(.primary-button):hover:not(:disabled) {
+  background: var(--ui-surface-muted);
+}
+.save-changes-actions .primary-button:hover:not(:disabled) {
+  background: var(--ui-primary-hover);
 }
 
 .save-changes-drafts {
@@ -51,6 +67,17 @@
 .save-changes-actions button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+@media (max-width: 520px) {
+  .save-changes-dialog {
+    padding: 20px;
+  }
+  .save-changes-actions:has(button:nth-child(4)) {
+    grid-template-columns: 1fr;
+  }
+  .save-changes-actions button {
+    width: 100%;
+  }
 }
 
 .pptx-import-warnings {
